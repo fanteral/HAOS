@@ -1,0 +1,11 @@
+# Distro boot supplies the device from which it loaded this script.
+# Read both partition identifiers from that device's GPT.
+if test "${devtype}" = "mmc"; then
+    if part number mmc ${devnum} hassos-boot boot_part && part number mmc ${devnum} hassos-system0 root_part && part uuid mmc ${devnum}:${root_part} root_uuid; then
+        if fatload mmc ${devnum}:${boot_part} ${kernel_addr_r} Image && fatload mmc ${devnum}:${boot_part} ${fdt_addr_r} rk3528-r69max.dtb; then
+            setenv bootargs "root=PARTUUID=${root_uuid} rootfstype=erofs ro rootwait rauc.slot=A console=ttyS0,1500000 earlycon=uart8250,mmio32,0xff9f0000 zram.enabled=1 zram.num_devices=3"
+            booti ${kernel_addr_r} - ${fdt_addr_r}
+        fi
+    fi
+fi
+echo "R69MAX slot A boot failed"
