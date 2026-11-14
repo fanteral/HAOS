@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /dts-v1/;
 
+#include <dt-bindings/clock/rockchip,rk3528-cru.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/phy/phy.h>
+#include <dt-bindings/reset/rockchip,rk3528-cru.h>
 #include <dt-bindings/pinctrl/rockchip.h>
 #include "rk3528.dtsi"
 
@@ -56,15 +59,121 @@
 		states = <1800000 0>, <3300000 1>;
 		vin-supply = <&vcc5v0_sys>;
 	};
+	vcc5v0_host: regulator-5v0-usb-host {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_host";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-always-on;
+		vin-supply = <&vcc5v0_sys>;
+	};
+};
+
+&combphy {
+	status = "okay";
+};
+
+&{/soc} {
+	usb@fe500000 {
+		compatible = "rockchip,rk3528-dwc3", "snps,dwc3";
+		reg = <0x0 0xfe500000 0x0 0x400000>;
+		clocks = <&cru CLK_REF_USB3OTG>, <&cru CLK_SUSPEND_USB3OTG>,
+			 <&cru ACLK_USB3OTG>;
+		clock-names = "ref_clk", "suspend_clk", "bus_clk";
+		interrupts = <GIC_SPI 152 IRQ_TYPE_LEVEL_HIGH>;
+		power-domains = <&power RK3528_PD_VPU>;
+		resets = <&cru SRST_A_USB3OTG>;
+		dr_mode = "otg";
+		extcon = <&usb2phy>;
+		phys = <&usb2phy_otg>, <&combphy PHY_TYPE_USB3>;
+		phy-names = "usb2-phy", "usb3-phy";
+		phy_type = "utmi_wide";
+		snps,dis_enblslpm_quirk;
+		snps,dis_rxdet_inp3_quirk;
+		snps,dis-del-phy-power-chg-quirk;
+		snps,dis-tx-ipgap-linecheck-quirk;
+		snps,dis-u1-entry-quirk;
+		snps,dis-u2-entry-quirk;
+		snps,dis-u2-freeclk-exists-quirk;
+		snps,dis_u2_susphy_quirk;
+		snps,parkmode-disable-hs-quirk;
+		snps,parkmode-disable-ss-quirk;
+	};
+
+
+	/* RK3528 USB2 Host topology from the upstream Rockchip DTS. */
+	usb@ff100000 {
+		compatible = "generic-ehci";
+		reg = <0x0 0xff100000 0x0 0x40000>;
+		clocks = <&cru HCLK_USBHOST>, <&cru HCLK_USBHOST_ARB>, <&usb2phy>;
+		interrupts = <GIC_SPI 143 IRQ_TYPE_LEVEL_HIGH>;
+		phys = <&usb2phy_host>;
+		phy-names = "usb";
+		power-domains = <&power RK3528_PD_VO>;
+	};
+
+	usb@ff140000 {
+		compatible = "generic-ohci";
+		reg = <0x0 0xff140000 0x0 0x40000>;
+		clocks = <&cru HCLK_USBHOST>, <&cru HCLK_USBHOST_ARB>, <&usb2phy>;
+		interrupts = <GIC_SPI 144 IRQ_TYPE_LEVEL_HIGH>;
+		phys = <&usb2phy_host>;
+		phy-names = "usb";
+		power-domains = <&power RK3528_PD_VO>;
+	};
+
+	usb2phy: usb2phy@ffdf0000 {
+		compatible = "rockchip,rk3528-usb2phy";
+		reg = <0x0 0xffdf0000 0x0 0x10000>;
+		clocks = <&cru CLK_REF_USBPHY>, <&cru PCLK_USBPHY>;
+		clock-names = "phyclk", "pclk";
+		#clock-cells = <0>;
+		clock-output-names = "clk_usbphy_480m";
+		power-domains = <&power RK3528_PD_VO>;
+		rockchip,usbgrf = <&vo_grf>;
+
+		usb2phy_otg: otg-port {
+			interrupts = <GIC_SPI 146 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 147 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 148 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "otg-bvalid", "otg-id", "linestate";
+			#phy-cells = <0>;
+		};
+
+		usb2phy_host: host-port {
+			interrupts = <GIC_SPI 150 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "linestate";
+			#phy-cells = <0>;
+			phy-supply = <&vcc5v0_host>;
+		};
+	};
+
+	rng@ffc50000 {
+		compatible = "rockchip,rk3528-rng";
+		reg = <0x0 0xffc50000 0x0 0x200>;
+		clocks = <&scmi_clk SCMI_HCLK_TRNG>;
+		resets = <&cru SRST_H_TRNG_NS>;
+	};
 };
 
 &gmac0 {
 	status = "okay";
 };
 
+&sdhci {
+	bus-width = <8>;
+	non-removable;
+	no-sd;
+	no-sdio;
+	max-frequency = <52000000>;
+	status = "okay";
+};
+
 &sdmmc {
 	bus-width = <4>;
 	cap-sd-highspeed;
+	no-mmc;
+	no-sdio;
 	disable-wp;
 	max-frequency = <50000000>;
 	no-1-8-v;
