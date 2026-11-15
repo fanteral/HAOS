@@ -17,7 +17,9 @@ if (( $# == 0 )); then
         fi
         kernel_dir=output_rk3528_r69max/build/linux-6.18.60
         patch_dir=buildroot-external/board/rockchip/rk3528_r69max/patches/linux
-        if [[ -f "$kernel_dir/.stamp_patched" ]]; then
+        if [[ -f "$kernel_dir/.stamp_extracted" && ! -f "$kernel_dir/.stamp_patched" ]]; then
+            make O=output_rk3528_r69max linux-dirclean
+        elif [[ -f "$kernel_dir/.stamp_patched" ]]; then
             for patch in "$patch_dir"/*.patch; do
                 if [[ "$patch" -nt "$kernel_dir/.stamp_patched" ]]; then
                     make O=output_rk3528_r69max linux-dirclean

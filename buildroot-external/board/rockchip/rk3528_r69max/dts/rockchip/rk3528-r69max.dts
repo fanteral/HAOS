@@ -7,10 +7,73 @@
 #include <dt-bindings/reset/rockchip,rk3528-cru.h>
 #include <dt-bindings/pinctrl/rockchip.h>
 #include "rk3528.dtsi"
+#include "rk3528-r69max-display.dtsi"
 
 / {
 	model = "Rockchip RK3528 R69MAX Board";
 	compatible = "rockchip,rk3528-r69max", "rockchip,rk3528";
+
+	av-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "R69MAX AV";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&sai2>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&acodec>;
+		};
+	};
+
+	display-subsystem {
+		compatible = "rockchip,display-subsystem";
+		ports = <&vop_out>;
+	};
+
+	hdmi-connector {
+		compatible = "hdmi-connector";
+		type = "a";
+
+		port {
+			hdmi_connector_in: endpoint {
+				remote-endpoint = <&hdmi_out_connector>;
+			};
+		};
+	};
+
+	hdmi-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "R69MAX HDMI";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <128>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&sai3>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&hdmi>;
+		};
+	};
+
+	wifi-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		reset-gpios = <&gpio1 RK_PA6 GPIO_ACTIVE_LOW>;
+		post-power-on-delay-ms = <200>;
+	};
+
+	openvfd {
+		compatible = "open,vfd";
+		dev-name = "openvfd";
+		openvfd_gpio_clk = <&gpio4 RK_PB1 GPIO_ACTIVE_HIGH>;
+		openvfd_gpio_dat = <&gpio4 RK_PB0 GPIO_ACTIVE_HIGH>;
+		openvfd_chars = [00 04 03 02 01];
+		openvfd_dot_bits = [00 01 02 03 04 05 06];
+		openvfd_display_type = <0x06000000>;
+	};
 
 	aliases {
 		ethernet0 = &gmac0;
@@ -37,6 +100,24 @@
 		regulator-max-microvolt = <3300000>;
 		regulator-always-on;
 		vin-supply = <&vcc5v0_sys>;
+	};
+
+	vdd_1v8: regulator-1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_1v8_s3";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+		vin-supply = <&vcc_3v3_s3>;
+	};
+
+	vdd_0v9: regulator-0v9 {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_0v9_s3";
+		regulator-min-microvolt = <900000>;
+		regulator-max-microvolt = <900000>;
+		regulator-always-on;
+		vin-supply = <&vcc_3v3_s3>;
 	};
 
 	vcc_sd: regulator-sd {
@@ -83,10 +164,11 @@
 		interrupts = <GIC_SPI 152 IRQ_TYPE_LEVEL_HIGH>;
 		power-domains = <&power RK3528_PD_VPU>;
 		resets = <&cru SRST_A_USB3OTG>;
-		dr_mode = "otg";
-		extcon = <&usb2phy>;
-		phys = <&usb2phy_otg>, <&combphy PHY_TYPE_USB3>;
-		phy-names = "usb2-phy", "usb3-phy";
+		/* Use the board's validated USB2 PHY path on this connector. */
+		dr_mode = "host";
+		maximum-speed = "high-speed";
+		phys = <&usb2phy_otg>;
+		phy-names = "usb2-phy";
 		phy_type = "utmi_wide";
 		snps,dis_enblslpm_quirk;
 		snps,dis_rxdet_inp3_quirk;
@@ -186,4 +268,57 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart0m0_xfer>;
 	status = "okay";
+};
+
+
+&hdmi {
+	hpd-gpios = <&gpio0 RK_PA2 GPIO_ACTIVE_HIGH>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&r69_hdmi_pins>;
+	avdd-0v9-supply = <&vdd_0v9>;
+	avdd-1v8-supply = <&vdd_1v8>;
+	ddc-i2c-scl-low-time-ns = <10000>;
+	ddc-i2c-scl-high-time-ns = <9625>;
+	status = "okay";
+};
+
+&hdmi_out {
+	hdmi_out_connector: endpoint {
+		remote-endpoint = <&hdmi_connector_in>;
+	};
+};
+
+&hdmiphy {
+	status = "okay";
+};
+
+&sai3 {
+	status = "okay";
+};
+
+&sdio0 {
+	bus-width = <4>;
+	cap-sdio-irq;
+	mmc-pwrseq = <&{/wifi-pwrseq}>;
+	non-removable;
+	no-mmc;
+	no-sd;
+	/* Start at the legacy SDIO rate while validating command integrity. */
+	max-frequency = <25000000>;
+	status = "okay";
+};
+
+&vop {
+	status = "okay";
+};
+
+
+&pinctrl {
+	hdmi {
+		r69_hdmi_pins: r69-hdmi-pins {
+			rockchip,pins = <0 RK_PA3 1 &pcfg_pull_none>,
+					<0 RK_PA4 1 &pcfg_pull_none>,
+					<0 RK_PA5 1 &pcfg_pull_none>;
+		};
+	};
 };

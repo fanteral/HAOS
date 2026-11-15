@@ -1,0 +1,12 @@
+[Unit]
+Description=OpenVFD network icons
+After=openvfd.service
+Requires=openvfd.service
+
+[Service]
+ExecStart=/usr/libexec/openvfd-icons
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
