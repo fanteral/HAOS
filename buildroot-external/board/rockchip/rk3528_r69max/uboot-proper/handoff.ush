@@ -1,0 +1,16 @@
+mw.b 0x007fffc0 0 0xa4d10
+if fatload mmc 1:1 0x007fffc0 u-boot-r69max-auto.img; then
+    mw.l 0x06000000 0
+    if crc32 0x007fffc0 0xa4d10 0x06000000; then
+        mw.l 0x06000004 0x35fbcbcb
+        mw.l 0x06000008 0xcbcbfb35
+        if cmp.l 0x06000000 0x06000004 1 || cmp.l 0x06000000 0x06000008 1; then
+            echo "R69MAX: starting U-Boot proper"
+            go 0x00800000
+        fi
+    fi
+fi
+echo "R69MAX: falling back to vendor slot A"
+if fatload mmc 1:1 0x06000000 boot-vendor.scr; then
+    source 0x06000000
+fi
