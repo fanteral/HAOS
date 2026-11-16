@@ -5,12 +5,24 @@ export LC_ALL=C
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || fail "Run from the HAOS host root shell."
-[ "$#" = 1 ] || fail "Usage: sh install-emmc-image.sh /dev/mmcblkN"
-case "$1" in /dev/mmcblk[0-9]*) target=$1 ;; *) fail "Expected an eMMC user area device." ;; esac
-[ -b "$target" ] || fail "Target is not a block device."
-name=${target#/dev/}
-[ "$(lsblk -dn -o TYPE "$target")" = disk ] || fail "Target is not a whole disk."
-[ "$(cat "/sys/class/block/$name/device/type")" = MMC ] || fail "Target is not eMMC."
+case "$#:${1:-}:${2:-}" in
+    1:--confirm:|2:--confirm:--resume) ;;
+    *) fail "Usage: sh install-emmc-image.sh --confirm [--resume]" ;;
+esac
+
+target=
+for path in /sys/class/block/mmcblk*; do
+    name=${path##*/}
+    case "${name#mmcblk}" in ""|*[!0-9]*) continue ;; esac
+    candidate="/dev/$name"
+    [ -b "$candidate" ] || continue
+    [ "$(lsblk -dn -o TYPE "$candidate")" = disk ] || continue
+    [ -r "$path/device/type" ] || continue
+    [ "$(cat "$path/device/type")" = MMC ] || continue
+    [ -z "$target" ] || fail "More than one eMMC found."
+    target=$candidate
+done
+[ -n "$target" ] || fail "No eMMC user area found."
 boot=$(findmnt -n -o SOURCE /mnt/boot)
 boot_disk=$(lsblk -dn -o PKNAME "$boot")
 [ "$(cat "/sys/class/block/$boot_disk/device/type")" = SD ] || fail "Boot HAOS from SD first."
@@ -35,27 +47,39 @@ last=$(sgdisk -i 8 "$image" | awk '/^Last sector:/{print $3}')
 [ "$first" = 32768 ] && [ "$last" -gt "$first" ] || fail "Unexpected image partition boundaries."
 offset=$((first * 512))
 bytes=$(((last + 1 - first) * 512))
-cid=$(cat "/sys/class/block/$name/device/cid")
-[ -n "$cid" ] || fail "Could not read target CID."
 lsblk -o NAME,SIZE,TYPE,MOUNTPOINTS "$target"
-printf 'This replaces all partitions on %s. Type its CID %s to continue: ' "$target" "$cid"
-read -r confirmation
-[ "$confirmation" = "$cid" ] || fail "Target confirmation did not match."
+printf 'Confirmed eMMC %s. Replacing its partitions.\n' "$target"
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-dd if="$target" of="$tmp/loader.before" bs=512 skip=34 count=$((first - 34)) status=none
-printf '%s\n' 'Writing HAOS partitions and verifying data...'
-dd if="$image" of="$target" bs=4M skip="$offset" seek="$offset" count="$bytes" \
-    iflag=skip_bytes,count_bytes oflag=seek_bytes conv=notrunc,fsync
+loader_checksum() (
+    set -o pipefail
+    dd if="$target" bs=512 skip=34 count=$((first - 34)) status=none | sha256sum
+)
+
+loader_before=$(loader_checksum)
+if [ "${2:-}" != --resume ]; then
+    printf '%s\n' 'Writing HAOS partitions...'
+    dd if="$image" of="$target" bs=4M skip="$offset" seek="$offset" count="$bytes" \
+        iflag=skip_bytes,count_bytes oflag=seek_bytes conv=notrunc,fsync
+fi
 blockdev --flushbufs "$target"
-cmp -n "$bytes" "$image" "$target" "$offset" "$offset"
+
+payload_checksum() (
+    set -o pipefail
+    dd if="$1" bs=4M skip="$offset" count="$bytes" \
+        iflag=skip_bytes,count_bytes,fullblock status=none | sha256sum
+)
+
+printf '%s\n' 'Verifying HAOS partitions...'
+image_checksum=$(payload_checksum "$image")
+target_checksum=$(payload_checksum "$target")
+[ "$image_checksum" = "$target_checksum" ] || fail "Partition contents differ. Run again without --resume to rewrite."
 printf '%s\n' 'Installing GPT and assigning distinct eMMC partition UUIDs...'
 sgdisk --replicate="$target" "$image"
 sgdisk --move-second-header --randomize-guids "$target"
 sync
 blockdev --flushbufs "$target"
-cmp -n $(((first - 34) * 512)) "$tmp/loader.before" "$target" 0 $((34 * 512))
+loader_after=$(loader_checksum)
+[ "$loader_before" = "$loader_after" ] || fail "Reserved loader area checksum changed."
 verify=$(sgdisk --verify "$target")
 printf '%s\n' "$verify"
 printf '%s\n' "$verify" | grep -q "No problems found" || fail "GPT verification failed."
