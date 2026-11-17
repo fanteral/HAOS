@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+
+read_emmc_cid() {
+    local path suffix candidate cid=
+    for path in /sys/class/block/mmcblk*; do
+        suffix=${path##*/mmcblk}
+        case "$suffix" in ""|*[!0-9]*) continue ;; esac
+        [ -r "$path/device/type" ] && [ "$(cat "$path/device/type")" = MMC ] || continue
+        [ -z "$cid" ] || return 2
+        candidate=$(cat "$path/device/cid") || return 2
+        case "$candidate" in *[!0-9a-fA-F]*|00000000000000000000000000000000) return 2 ;; esac
+        [ "${#candidate}" = 32 ] || return 2
+        cid=$candidate
+    done
+    [ -n "$cid" ] || return 1
+    printf '%s\n' "$cid" | tr 'A-F' 'a-f'
+}
+
+attempt=0
+while :; do
+    if cid=$(read_emmc_cid); then
+        digest=$(printf 'r69max-wifi-v1:%s' "$cid" | sha256sum)
+        mac=$(printf '%.12s\n' "$digest" | awk '{
+            # Set the local bit and clear the multicast bit.
+            split("26ae", low, "")
+            n = index("0123456789abcdef", substr($0, 2, 1)) - 1
+            printf "%s%s", substr($0, 1, 1), low[int(n / 4) + 1]
+            for (i = 3; i <= 11; i += 2) printf ":%s", substr($0, i, 2)
+        }')
+        exec modprobe aic8800_fdrv "board_mac=$mac"
+    else
+        result=$?
+    fi
+    [ "$result" = 1 ] && [ "$attempt" -lt 10 ] || break
+    attempt=$((attempt + 1))
+    sleep 1
+done
+
+# A board with a valid firmware MAC can still use Wi-Fi without an eMMC CID.
+echo "AIC8800: no usable unique eMMC CID for fallback Wi-Fi MAC" >&2
+exec modprobe aic8800_fdrv

@@ -1,0 +1,12 @@
+[Unit]
+Description=Load R69MAX Wi-Fi with a stable board MAC fallback
+After=systemd-modules-load.service
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/aic8800-r69-load
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

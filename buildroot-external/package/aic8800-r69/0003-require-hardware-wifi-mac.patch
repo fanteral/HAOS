@@ -1,0 +1,93 @@
+Prefer the firmware Wi-Fi MAC or use an explicitly provisioned board MAC.
+
+--- a/aic8800_fdrv/rwnx_main.c
++++ b/aic8800_fdrv/rwnx_main.c
+@@ -6032,6 +6032,10 @@
+ extern void *aicwf_prealloc_txq_alloc(size_t size);
+ extern char default_ccode[];
+ 
++static char *board_mac;
++module_param(board_mac, charp, 0444);
++MODULE_PARM_DESC(board_mac, "Provisioned board Wi-Fi MAC used when firmware has none");
++
+ int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data)
+ {
+ 	struct rwnx_hw *rwnx_hw;
+@@ -6040,11 +6044,10 @@
+ 	struct wiphy *wiphy;
+ 	struct rwnx_vif *vif;
+ 	int i;
+-	u8 dflt_mac[ETH_ALEN] = { 0x88, 0x00, 0x33, 0x77, 0x10, 0x99};
+ 	u8 addr_str[20];
+ 	//struct mm_set_rf_calib_cfm cfm;
+ 	struct mm_get_fw_version_cfm fw_version;
+-	u8_l mac_addr_efuse[ETH_ALEN];
++	struct mm_get_mac_addr_cfm mac_cfm = {};
+ 	struct aicbsp_feature_t feature;
+ 	struct mm_set_stack_start_cfm set_start_cfm;
+ #ifdef CONFIG_TEMP_COMP
+@@ -6058,7 +6061,6 @@
+ 	memset(fw_path, 0, 200);
+ 	aicbsp_get_feature(&feature, fw_path);
+ 
+-	get_random_bytes(&dflt_mac[4], 2);
+ #ifdef CONFIG_POWER_LIMIT
+ 	memcpy(country_code, default_ccode, 4);
+ #endif
+@@ -6117,7 +6119,7 @@
+ 		goto err_config;
+ 	}
+ #else
+-	memcpy(init_conf.mac_addr, dflt_mac, ETH_ALEN);
++	eth_zero_addr(init_conf.mac_addr);
+ #endif
+ 
+ 	rwnx_hw->vif_started = 0;
+@@ -6303,28 +6305,25 @@
+ 
+ 
+ #ifdef CONFIG_USE_CUSTOMER_MAC
+-    ret = rwnx_get_custom_mac_addr(mac_addr_efuse);
+-	if (ret){
+-        AICWFDBG(LOGERROR, "%s read mac fail use default mac\r\n", __func__);
+-        memcpy(init_conf.mac_addr, dflt_mac, ETH_ALEN);
+-    }
+-#else
+-	ret = rwnx_send_get_macaddr_req(rwnx_hw, (struct mm_get_mac_addr_cfm *)mac_addr_efuse);
+-	if (ret)
+-		goto err_lmac_reqs;
+-#endif
+-
+-	if (mac_addr_efuse[0] | mac_addr_efuse[1] | mac_addr_efuse[2] | mac_addr_efuse[3]) {
+-		memcpy(init_conf.mac_addr, mac_addr_efuse, ETH_ALEN);
+-	}else{
+-        memcpy(init_conf.mac_addr, dflt_mac, ETH_ALEN);
+-    }
+-
+-
+-	AICWFDBG(LOGINFO, "get macaddr: %02x:%02x:%02x:%02x:%02x:%02x\r\n",
+-			mac_addr_efuse[0], mac_addr_efuse[1], mac_addr_efuse[2],
+-			mac_addr_efuse[3], mac_addr_efuse[4], mac_addr_efuse[5]);
+-	memcpy(wiphy->perm_addr, init_conf.mac_addr, ETH_ALEN);
++	ret = rwnx_get_custom_mac_addr(mac_cfm.mac_addr);
++#else
++	ret = rwnx_send_get_macaddr_req(rwnx_hw, &mac_cfm);
++#endif
++	if (ret || !is_valid_ether_addr(mac_cfm.mac_addr)) {
++		wiphy_warn(wiphy, "Firmware Wi-Fi MAC unavailable: %pM (%d)\n",
++			   mac_cfm.mac_addr, ret);
++		if (!board_mac || !mac_pton(board_mac, mac_cfm.mac_addr) ||
++		    !is_valid_ether_addr(mac_cfm.mac_addr)) {
++			wiphy_err(wiphy, "No valid provisioned board Wi-Fi MAC\n");
++			ret = -EADDRNOTAVAIL;
++			goto err_lmac_reqs;
++		}
++		wiphy_info(wiphy, "Using provisioned Wi-Fi MAC %pM\n", mac_cfm.mac_addr);
++	} else {
++		wiphy_info(wiphy, "Using hardware Wi-Fi MAC %pM\n", mac_cfm.mac_addr);
++	}
++	ether_addr_copy(init_conf.mac_addr, mac_cfm.mac_addr);
++	ether_addr_copy(wiphy->perm_addr, mac_cfm.mac_addr);
+ 
+ 	/* Reset FW */
+ 	ret = rwnx_send_reset(rwnx_hw);

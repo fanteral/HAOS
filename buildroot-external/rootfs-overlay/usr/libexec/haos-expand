@@ -4,7 +4,11 @@
 # ==============================================================================
 set -e
 
-DEVICE_CHILD="$(findfs LABEL="hassos-data")"
+if [ -b /dev/disk/by-label/hassos-data ]; then
+    DEVICE_CHILD="$(readlink -f /dev/disk/by-label/hassos-data)"
+else
+    DEVICE_CHILD="$(findfs LABEL="hassos-data")"
+fi
 DEVICE_CHILD_NAME="$(basename "${DEVICE_CHILD}")"
 DEVICE_ROOT_NAME="$(lsblk -no pkname "${DEVICE_CHILD}")"
 DEVICE_ROOT="/dev/${DEVICE_ROOT_NAME}"

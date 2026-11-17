@@ -23,12 +23,14 @@ for path in /sys/class/block/mmcblk*; do
     target=$candidate
 done
 [ -n "$target" ] || fail "No eMMC user area found."
-boot=$(findmnt -n -o SOURCE /mnt/boot)
-boot_disk=$(lsblk -dn -o PKNAME "$boot")
-[ "$(cat "/sys/class/block/$boot_disk/device/type")" = SD ] || fail "Boot HAOS from SD first."
-for mount_path in /mnt/data /mnt/overlay; do
-    source=$(findmnt -n -o SOURCE --mountpoint "$mount_path")
-    [ "$(lsblk -dn -o PKNAME "$source")" = "$boot_disk" ] || fail "$mount_path is not on the boot SD."
+root=$(findmnt -n -o SOURCE --mountpoint /)
+boot_disk=$(lsblk -dn -o PKNAME "$root")
+[ -n "$boot_disk" ] && [ "$(cat "/sys/class/block/$boot_disk/device/type")" = SD ] \
+    || fail "The HAOS root filesystem must be on SD."
+for mount_path in /mnt/boot /mnt/data /mnt/overlay; do
+    source=$(findmnt -n -o SOURCE --mountpoint "$mount_path") || fail "$mount_path is not mounted."
+    [ "$(lsblk -dn -o PKNAME "$source")" = "$boot_disk" ] \
+        || fail "Mixed boot media: $mount_path is on $source. Boot a maintenance SD image that mounts all HAOS partitions from SD."
 done
 if lsblk -nr -o MOUNTPOINTS "$target" | grep -q '[^[:space:]]'; then
     fail "Unmount all target partitions and disable any target swap first."

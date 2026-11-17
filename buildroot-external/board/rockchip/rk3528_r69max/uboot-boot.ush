@@ -2,9 +2,14 @@
 # The HAOS image layout places hassos-boot at 1 and hassos-system0 at 3.
 # The vendor U-Boot supports part uuid but lacks part number.
 if test "${devtype}" = "mmc"; then
+    if test "${devnum}" = "0"; then
+        setenv r69_boot_medium emmc
+    else
+        setenv r69_boot_medium sd
+    fi
     if part uuid mmc ${devnum}:3 root_uuid; then
         if fatload mmc ${devnum}:1 ${kernel_addr_r} Image && fatload mmc ${devnum}:1 ${fdt_addr_r} rk3528-r69max.dtb; then
-            setenv bootargs "root=PARTUUID=${root_uuid} rootfstype=erofs ro rootwait rauc.slot=A console=ttyS0,1500000 earlycon=uart8250,mmio32,0xff9f0000 zram.enabled=1 zram.num_devices=3"
+            setenv bootargs "root=PARTUUID=${root_uuid} rootfstype=erofs ro rootwait rauc.slot=A console=ttyS0,1500000 earlycon=uart8250,mmio32,0xff9f0000 zram.enabled=1 zram.num_devices=3 r69.boot_medium=${r69_boot_medium}"
             booti ${kernel_addr_r} - ${fdt_addr_r}
         fi
     fi
