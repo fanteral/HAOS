@@ -22,6 +22,8 @@
 };
 
 &sdhci {
+	/* Board-scoped workaround for the first write after reinitialization. */
+	r69max,reset-data-before-write;
 	bus-width = <8>;
 	cap-mmc-highspeed;
 	max-frequency = <52000000>;

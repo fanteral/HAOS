@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+umask 077
+factory=/usr/share/r69-openssh
+auth=/mnt/overlay/etc/haos-auth
+mkdir -p "$auth"
+chmod 755 "$auth"
+work=$(mktemp -d "$auth/.prepare.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+if [ -e "$auth/shadow" ]; then
+    [ "$(awk -F: '$1=="root" {n++} END {print n+0}' "$auth/shadow")" = 1 ] || {
+        echo 'Invalid persistent root shadow entry; refusing to reset its password' >&2
+        exit 1
+    }
+    # Refresh image-owned system accounts, preserving the customer's root row.
+    awk -F: 'FNR==NR {if ($1=="root") saved=$0; next} $1=="root" {print saved; next} {print}' \
+        "$auth/shadow" "$factory/shadow.initial" > "$work/shadow"
+else
+    cp "$factory/shadow.initial" "$work/shadow"
+fi
+cp "$factory/passwd.initial" "$work/passwd"
+chmod 600 "$work/shadow"
+chmod 644 "$work/passwd"
+mv "$work/shadow" "$auth/shadow"
+mv "$work/passwd" "$auth/passwd"

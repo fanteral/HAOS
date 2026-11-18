@@ -70,17 +70,25 @@ if [ -d "${CONFIG_DIR}/udev" ]; then
 fi
 
 ##
-# SSH know hosts
+# SSH known hosts
+# Select the host daemon shipped by this board. Never start an app/container.
+SSH_SERVICE=dropbear
+if [ -x /usr/sbin/sshd ]; then
+    SSH_SERVICE=sshd
+fi
 if [ -f "${CONFIG_DIR}/authorized_keys" ]; then
     echo "[Info] Update SSH authorized_keys!"
-
-    cp -f ${CONFIG_DIR}/authorized_keys /root/.ssh/authorized_keys
+    cp -f "${CONFIG_DIR}/authorized_keys" /root/.ssh/authorized_keys
     chmod 600 /root/.ssh/authorized_keys
-
-    systemctl start dropbear > /dev/null 2>&1
+    # Empty authorized_keys revokes keys; host password login remains available.
+    systemctl start "${SSH_SERVICE}" > /dev/null 2>&1
+elif [ "${SSH_SERVICE}" = sshd ]; then
+    # Network-only imports must not revoke an existing host SSH key.
+    # Password login is independent of optional authorized_keys.
+    echo "[Info] Preserve existing OpenSSH authorized_keys"
+    systemctl start sshd > /dev/null 2>&1
 else
     echo "[Info] Stop SSH debug access"
-
     rm -f /root/.ssh/authorized_keys
     systemctl stop dropbear > /dev/null 2>&1
 fi

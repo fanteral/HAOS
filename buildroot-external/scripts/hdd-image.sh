@@ -25,7 +25,11 @@ function create_disk_image() {
     # variables used in genimage configs
     export BOOTSTATE_SIZE SYSTEM_SIZE KERNEL_SIZE OVERLAY_SIZE
     export RAUC_KEY RAUC_CERT RAUC_EXTRAARGS
-    RAUC_MANIFEST=$(tempio -template "${BR2_EXTERNAL_HAOS_PATH}/ota/manifest.raucm.gtpl")
+    local manifest_template="${BR2_EXTERNAL_HAOS_PATH}/ota/manifest.raucm.gtpl"
+    if [ -f "${BOARD_DIR}/manifest.raucm.gtpl" ]; then
+        manifest_template="${BOARD_DIR}/manifest.raucm.gtpl"
+    fi
+    RAUC_MANIFEST=$(tempio -template "${manifest_template}")
     IMAGE_NAME="$(haos_image_basename)"
     BOOT_SPL_TYPE=$(test "$BOOT_SPL" == "true" && echo "spl" || echo "nospl")
     export RAUC_MANIFEST IMAGE_NAME BOOT_SPL_TYPE

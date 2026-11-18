@@ -38,12 +38,17 @@ function write_rauc_config() {
     local ota_compatible
     ota_compatible="$(haos_rauc_compatible)"
 
+    local system_template="${BR2_EXTERNAL_HAOS_PATH}/ota/system.conf.gtpl"
+    if [ -f "${BOARD_DIR}/system.conf.gtpl" ]; then
+        system_template="${BOARD_DIR}/system.conf.gtpl"
+    fi
+
     export ota_compatible
     export BOOTLOADER PARTITION_TABLE_TYPE BOOT_SPL
 
     (
         "${HOST_DIR}/bin/tempio" \
-            -template "${BR2_EXTERNAL_HAOS_PATH}/ota/system.conf.gtpl"
+            -template "${system_template}"
     ) > "${TARGET_DIR}/etc/rauc/system.conf"
 }
 
