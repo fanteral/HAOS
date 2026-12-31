@@ -293,6 +293,51 @@ python3 tools/flash-emmc.py haos_rk3528-motherboard-19.0.img.xz
 `rkdeveloptool`。`--yes` 可跳过交互确认。脚本及工具说明见
 [`tools/README.md`](tools/README.md)。
 
+### Windows：使用 RKDevTool（Rockchip 官方图形工具）
+
+RKDevTool 可以在 Windows 上完成首次刷机，但它**没有**自动备份与回读校验，必须手动
+避开厂商/RKSS 扇区 `[7168,10240)`。推荐使用 Radxa 镜像的
+[DriverAssistant v5.14](https://dl.radxa.com/tools/windows/DriverAssitant_v5.14.zip)
+和 [RKDevTool v2.96 中文版](https://dl.radxa.com/tools/windows/RKDevTool_Release_v2.96_zh.zip)
+（或你已有的、支持“强制按地址写”的 RKDevTool 版本）。
+
+1. 安装驱动：解压 DriverAssistant，管理员运行 `DriverInstall.exe` → `Install Driver`。
+2. 在 Windows 上拆分镜像（需要 Python 3，以及 Release 里的 `.img.xz` 和仓库里的
+   `tools/usb-loader.bin`、`tools/prepare-rkdevtool.py`）：
+
+   ```powershell
+   py tools\prepare-rkdevtool.py haos_rk3528-motherboard-19.0.img.xz --output-dir rkdevtool-out
+   ```
+
+   脚本会确认镜像中间区域全零，并生成：
+
+   | 文件 | RKDevTool 地址（512 字节扇区） |
+   |---|---|
+   | `rkdevtool-head.img` | `0x00000000` |
+   | `rkdevtool-system.img` | `0x00002800` |
+
+3. 让盒子进入 MaskROM，并用 USB 连接电脑。打开 RKDevTool，界面应显示
+   “发现一个MASKROM设备”；存储选择 **eMMC**。
+4. **先备份**：切到“高级功能”，`Boot` 选择 `tools\usb-loader.bin`，点击“下载”；
+   然后在“导出镜像”中填入起始扇区 `0`、扇区数 `32768`，保存为
+   `device-backup-16MiB.img`（包含引导区和厂商/RKSS 区域）。也可以再单独导出
+   起始扇区 `7168`、扇区数 `3072` 作为厂商区备份。
+5. 切到“下载镜像”：
+   - `Loader` 行选择 `tools\usb-loader.bin`，地址保持/设为 `0xCCCCCCCC`
+     （RAM 地址，**不要**写成 0）；
+   - 勾选“强制按地址写”，右键添加两行：
+     - 地址 `0x00000000` → `rkdevtool-out\rkdevtool-head.img`
+     - 地址 `0x00002800` → `rkdevtool-out\rkdevtool-system.img`
+   - 确认只勾选 Loader 和这两行，点击“执行”，等待写入完成；期间不要断电或拔 USB。
+   - **RKDevTool 的地址单位是 512 字节扇区**，第二段是 `0x00002800`，不是字节地址
+     `0x00500000`。不要添加覆盖 `[7168,10240)` 的行。
+6. 写入完成后设备会自动重启；首次启动等待几分钟，接独立电源和网线。
+
+验证（建议）：重新进入 MaskROM，在“高级功能”里下载 loader 后“导出镜像”
+起始扇区 `0`、扇区数 `7168`，其内容应与 `rkdevtool-head.img` 的 SHA256 一致；
+起始扇区 `7168`、扇区数 `3072` 应与你备份的厂商区一致。Windows 可用
+`Get-FileHash -Algorithm SHA256 <文件>` 计算哈希。
+
 ### 手动方式（不使用脚本时）
 
 以下命令假设已进入 MaskROM/Loader，并在仓库根目录执行；`xz` 需要已安装。

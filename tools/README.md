@@ -12,6 +12,8 @@ process independent of the original vendor download package:
   `1a328d45b3fc840e254cfb4ba410549f2e8003c0323f12350fd0048c430aca14`), with
   its license and source archive in the same directory
 - `flash-emmc.py` — the first-flash wrapper used below
+- `prepare-rkdevtool.py` — splits the compressed image into the two raw ranges
+  needed by Rockchip RKDevTool on Windows
 
 The loader and macOS tool were extracted unmodified from the vendor 18.3
 first-flash package. The persistent first-stage bootloader written into the
@@ -47,6 +49,28 @@ Logs are written to `flash-emmc.log` and the backup to
 
 The image is board-specific even though the USB ID is SoC-specific. A different
 RK3528 box can enumerate with the same ID; verify the device before writing.
+
+## Windows: Rockchip RKDevTool
+
+RKDevTool is Rockchip's official Windows GUI flasher. It does not have the
+automatic backup and read-back verification of `flash-emmc.py`, and it must not
+be allowed to overwrite the vendor/RKSS sectors `[7168,10240)`. Prepare the two
+ranges first (Python 3 required):
+
+```powershell
+py tools\prepare-rkdevtool.py haos_rk3528-motherboard-19.0.img.xz --output-dir rkdevtool-out
+```
+
+This produces `rkdevtool-head.img` (write at sector address `0x00000000`) and
+`rkdevtool-system.img` (write at sector address `0x00002800`). In RKDevTool's
+`下载镜像` tab, select `usb-loader.bin` as the Loader (RAM address
+`0xCCCCCCCC`), enable `强制按地址写`, add the two files with those addresses,
+select eMMC and execute. RKDevTool addresses are **512-byte sectors**, so the
+second address is `0x00002800`, not the byte offset `0x00500000`.
+
+Before writing, use `高级功能` to download the loader and export sectors
+`0..32767` as a backup. The full Windows procedure, including read-back
+verification, is in the repository README (`README_RK3528.md`).
 
 > This script has not yet been exercised on physical hardware in this working
 > tree. The manual equivalent is documented in the repository README.
