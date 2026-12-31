@@ -400,6 +400,10 @@ jobs:
         with:
           path: /mnt/cache/cc
           key: haos-cc-${{ matrix.board.id }}
+          # Saved caches use a per-run key, so fall back to the most recent
+          # cache for this board.
+          restore-keys: |
+            haos-cc-${{ matrix.board.id }}-
 
       - name: Log in to the GitHub container registry
         uses: docker/login-action@v4.8.0
@@ -484,7 +488,12 @@ jobs:
           echo "Cache size after pruning: $(du -sh /mnt/cache/cc)"
 
       - name: "Save cache: object files"
-        if: github.ref == 'refs/heads/dev'
+        # Upstream only caches on dev; also cache on the default board branch
+        # so the automated stable builds can reuse compiled objects.
+        if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/rk3528-motherboard'
+        # Cache storage is an optimization; never fail an otherwise successful
+        # build (and block the stable release) because the cache save failed.
+        continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
           path: /mnt/cache/cc

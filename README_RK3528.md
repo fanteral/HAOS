@@ -191,6 +191,10 @@ Actions → **OS build** → Run workflow：
   `fcf947fe716e77b698208adb5c2fd7240fc629ca46df8e1ed35d64cbbe42219d`）到构建缓存；
 - 补全 Git 历史，供 Makefile 计算 `SOURCE_DATE_EPOCH`。
 
+Buildroot 对象缓存（`/mnt/cache/cc`）会在 `rk3528-motherboard` 分支构建成功后保存，
+下一次构建通过 `restore-keys` 复用最近一次缓存。首次构建或缓存过期时仍需全量编译；
+缓存保存失败不会影响镜像与 Release 的生成。
+
 ### 4. 发布 Release（用于在线升级）
 
 1. 版本号由 `buildroot-external/meta` 决定（当前 `19.0`）；
