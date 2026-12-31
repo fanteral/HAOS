@@ -163,6 +163,10 @@ RAUC 密钥决定设备是否接受以后的 OTA。**首次刷入的镜像和以
 > 手动触发构建时，如果 Secrets 未设置，工作流会生成一次性自签名密钥，只适合临时验证，
 > **不要用这种镜像发布 OTA**。正式 Release 构建会强制要求这两个 Secrets。
 
+> 仓库启用了 GitHub Actions lockfile（`.github/workflows/actions.lock`）。以后修改任何
+> workflow 的 `uses:` 引用后，需要同步运行 `gh actions-lock` 重新生成 lockfile，
+> 否则 GitHub 会在启动 job 之前以 `startup_failure` 拒绝运行。
+
 ### 3. 手动构建测试
 
 Actions → **OS build** → Run workflow：
