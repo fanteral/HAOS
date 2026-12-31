@@ -157,8 +157,8 @@ RAUC 密钥决定设备是否接受以后的 OTA。**首次刷入的镜像和以
 
 在 GitHub 仓库设置两个 Secrets：
 
-- `RAUC_CERTIFICATE`：`cert.pem` 的全部内容
-- `RAUC_PRIVATE_KEY`：`key.pem` 的全部内容
+- `RAUC_CERTIFICATE`：`cert.pem` 的全部内容（包含 `BEGIN/END CERTIFICATE` 也可以；只填 base64 主体也能识别）
+- `RAUC_PRIVATE_KEY`：`key.pem` 的全部内容（包含 `BEGIN/END PRIVATE KEY` 也可以；只填 base64 主体也能识别）
 
 > 手动触发构建时，如果 Secrets 未设置，工作流会生成一次性自签名密钥，只适合临时验证，
 > **不要用这种镜像发布 OTA**。正式 Release 构建会强制要求这两个 Secrets。
