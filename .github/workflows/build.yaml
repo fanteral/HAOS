@@ -1,4 +1,5 @@
 # Home Assistant Operating System build workflow
+# Run manually from the Actions tab or by publishing a GitHub Release.
 
 name: OS build
 
