@@ -1,7 +1,7 @@
 # Poll the upstream stable release channel, merge a new release tag into the
 # board branch, and dispatch the OS build. The OS build publishes a stable
 # GitHub Release only after it succeeds.
-name: stable release
+name: Stable Release
 
 on:
   schedule:
@@ -31,7 +31,7 @@ env:
 
 jobs:
   sync:
-    name: stable release
+    name: Stable Release
     runs-on: ubuntu-22.04
     steps:
       - name: Verify the workflow is running on the default branch
