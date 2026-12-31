@@ -68,6 +68,20 @@ This produces `rkdevtool-head.img` (write at sector address `0x00000000`) and
 select eMMC and execute. RKDevTool addresses are **512-byte sectors**, so the
 second address is `0x00002800`, not the byte offset `0x00500000`.
 
+To write a single full image at `0x00000000` instead, first read the device's
+vendor range and merge it back:
+
+```powershell
+py tools\prepare-rkdevtool.py haos_rk3528-motherboard-19.0.img.xz --vendor vendor-7168-10240.img --output-dir rkdevtool-out
+```
+
+`vendor-7168-10240.img` is a raw copy of sectors `[7168,10240)` (3 MiB); a
+backup starting at sector 0 and at least 5 MiB (such as the 16 MiB export) is
+also accepted. This produces `rkdevtool-full.img` for address `0x00000000`.
+The result contains this device's vendor data and must stay private. Without a
+vendor backup, use the two-range method above; never write the unmodified zero
+gap over the device's vendor/RKSS area.
+
 Before writing, use `高级功能` to download the loader and export sectors
 `0..32767` as a backup. The full Windows procedure, including read-back
 verification, is in the repository README (`README_RK3528.md`).

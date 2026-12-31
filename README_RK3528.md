@@ -301,6 +301,11 @@ RKDevTool 可以在 Windows 上完成首次刷机，但它**没有**自动备份
 和 [RKDevTool v2.96 中文版](https://dl.radxa.com/tools/windows/RKDevTool_Release_v2.96_zh.zip)
 （或你已有的、支持“强制按地址写”的 RKDevTool 版本）。
 
+> RKDevTool **不会自动解压** `.img.xz`，请使用下面的脚本处理；也不要直接把解压后的
+> 整盘镜像写到 `0x00000000`，因为镜像的 `[7168,10240)` 是全零，会把本机厂商/RKSS
+> 数据擦掉。`0xCCCCCCCC` 是 Loader 的 RAM 地址，不是 eMMC 上的写入地址，
+> Loader 不会因此持久化到闪存。
+
 1. 安装驱动：解压 DriverAssistant，管理员运行 `DriverInstall.exe` → `Install Driver`。
 2. 在 Windows 上拆分镜像（需要 Python 3，以及 Release 里的 `.img.xz` 和仓库里的
    `tools/usb-loader.bin`、`tools/prepare-rkdevtool.py`）：
@@ -337,6 +342,27 @@ RKDevTool 可以在 Windows 上完成首次刷机，但它**没有**自动备份
 起始扇区 `0`、扇区数 `7168`，其内容应与 `rkdevtool-head.img` 的 SHA256 一致；
 起始扇区 `7168`、扇区数 `3072` 应与你备份的厂商区一致。Windows 可用
 `Get-FileHash -Algorithm SHA256 <文件>` 计算哈希。
+
+### 可选：合并厂商区后只写一行
+
+如果你希望像“整盘写入”一样只在 `0x00000000` 写一行，可以先把本机厂商区备份合并
+回镜像。前提是**先读出本机厂商区**（不能凭空生成）：
+
+1. 按上面的步骤进入 MaskROM，在“高级功能”里下载 `usb-loader.bin`；
+2. “导出镜像”起始扇区 `7168`、扇区数 `3072`，保存为 `vendor-7168-10240.img`
+   （也可以直接传第 4 步的 `device-backup-16MiB.img`）；
+3. 生成带厂商区的整盘镜像：
+
+   ```powershell
+   py tools\prepare-rkdevtool.py haos_rk3528-motherboard-19.0.img.xz --vendor vendor-7168-10240.img --output-dir rkdevtool-out
+   ```
+
+   生成 `rkdevtool-full.img`；
+4. 在“下载镜像”里保留 Loader 行（`usb-loader.bin`，地址 `0xCCCCCCCC`），只添加一行
+   地址 `0x00000000` → `rkdevtool-out\rkdevtool-full.img`，勾选“强制按地址写”后执行。
+
+合并后的 `rkdevtool-full.img` 含本机厂商/RKSS 数据，不要公开或分享；没有备份时请使用
+上面的两行方案。
 
 ### 手动方式（不使用脚本时）
 
