@@ -217,6 +217,40 @@ Actions → **OS build** → Run workflow：
   这是功能标记，不是系统不可用。
 - Release 必须是公开仓库中的非 draft 发布，设备必须能访问 `api.github.com` 和 `github.com`。
 
+### 6. 自动跟随上游 stable（全自动正式版）
+
+仓库包含 `.github/workflows/upstream-sync.yaml`，每天 UTC 03:17（北京时间 11:17）检查
+[home-assistant/operating-system](https://github.com/home-assistant/operating-system) 的
+最新 stable Release；只跟随非 prerelease、非 draft 的最新正式版。
+
+流程：
+
+1. 查找上游最新 stable tag（当前 19.0）。
+2. 如果本仓库已有带 `.raucb` 资产的同名 Release 则跳过；如果同名 Release 存在但缺少
+   `.raucb`（例如上次构建/上传中途失败），会重试。
+3. 将上游 tag 合并进 `rk3528-motherboard`。有合并冲突就停止，不推送、不构建、不发布。
+4. 确认合并后的 `buildroot-external/meta` 版本等于该上游 tag，然后推送默认分支。
+5. 通过 `GITHUB_TOKEN` 触发 `workflow_dispatch`，启动 `OS build`，传入
+   `boards=rk3528-motherboard`、`hassio_channel=stable`、`auto_release=true`、
+   `release_version=<version>`。
+6. `OS build` 跳过 dev 后缀，按 stable 通道构建；只有 build job 成功后，后续 job 才创建
+   stable GitHub Release，并上传 `.img.xz`、`.raucb` 和 `SHA256SUMS`。
+
+说明：
+
+- 19.0 是当前手动基线，不会被这个定时流程自动发布。首次想要发布 19.0 stable，可在
+  `OS build` 手动运行时设置 `auto_release=true`、`release_version=19.0`、
+  `hassio_channel=stable`；也可以按第 4 节手动创建 Release。未来上游 stable 新版本自动处理。
+- 同步和构建都使用仓库自带的 `GITHUB_TOKEN`。`workflow_dispatch` 是 GitHub 允许由
+  `GITHUB_TOKEN` 触发的例外，因此不需要额外 PAT。
+- 如果上游同步时出现合并冲突、版本不匹配或构建失败，workflow 会失败并停止，不会发布
+  Release；需要人工处理后重跑。默认分支可能已经包含合并后的上游代码。
+- `upstream-sync.yaml` 已在 `.github/workflows/actions.lock` 中登记。修改该 workflow 的
+  `uses:` 后仍须更新 lockfile。
+- 手动运行同步 workflow 时可设置 `dry_run=true`，只检查并报告，不合并、不推送、不触发构建。
+- 上游 stable 目前仍是 19.0；这套流程还没有遇到第一个真实的新上游版本，首次自动更新需
+  结合 Actions 运行结果观察。
+
 ---
 
 ## 首次刷入 eMMC 与回滚

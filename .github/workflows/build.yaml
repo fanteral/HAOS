@@ -33,6 +33,16 @@ on:
           - stable
           - beta
           - dev
+      auto_release:
+        description: 'Build a stable version and publish a GitHub Release after a successful build'
+        required: false
+        type: boolean
+        default: false
+      release_version:
+        description: 'Expected version when auto_release is true (must match buildroot-external/meta)'
+        required: false
+        type: string
+        default: ''
   # The github context of a called workflow belongs to the caller, which can be any public repository.
   # Steps using OIDC or other release privileges must be gated on publish_build, which checks the repository.
   workflow_call:
@@ -56,6 +66,16 @@ on:
         required: false
         type: string
         default: default
+      auto_release:
+        description: 'Internal: build without a dev suffix for an automated release'
+        required: false
+        type: boolean
+        default: false
+      release_version:
+        description: 'Internal: expected version for an automated release'
+        required: false
+        type: string
+        default: ''
 
 env:
   PYTHON_VERSION: "3.13"
@@ -104,7 +124,7 @@ jobs:
       - name: Generate development version
         shell: bash
         id: version_dev
-        if: ${{ github.event_name != 'release' }}
+        if: ${{ github.event_name != 'release' && inputs.auto_release != true }}
         env:
           PUBLISH_BUILD: ${{ steps.check_publish.outputs.publish_build }}
         run: |
@@ -116,7 +136,7 @@ jobs:
           echo "version_dev=${version_dev}" >> $GITHUB_OUTPUT
 
       - name: Set version suffix
-        if: ${{ github.event_name != 'release' }}
+        if: ${{ github.event_name != 'release' && inputs.auto_release != true }}
         env:
           VERSION_DEV: ${{ steps.version_dev.outputs.version_dev }}
         run: |
@@ -141,6 +161,21 @@ jobs:
         run: |
           if [ "${{ steps.version.outputs.version_full }}" != "${{ github.event.release.tag_name }}" ]; then
             echo "Version number in Buildroot metadata does not match tag (${{ steps.version.outputs.version_full }} vs ${{ github.event.release.tag_name }})."
+            exit 1
+          fi
+
+      - name: Validate auto-release version
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.auto_release == true }}
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          BUILT_VERSION: ${{ steps.version.outputs.version_full }}
+        run: |
+          if [ -z "${RELEASE_VERSION}" ]; then
+            echo "::error::release_version is required when auto_release is true."
+            exit 1
+          fi
+          if [ "${RELEASE_VERSION}" != "${BUILT_VERSION}" ]; then
+            echo "::error::release_version ${RELEASE_VERSION} does not match version_full ${BUILT_VERSION}."
             exit 1
           fi
 
@@ -230,7 +265,7 @@ jobs:
           push: true
 
       - name: Require persistent RAUC signing key for releases
-        if: ${{ github.event_name == 'release' }}
+        if: ${{ github.event_name == 'release' || inputs.auto_release == true }}
         env:
           RAUC_CERTIFICATE: ${{ secrets.RAUC_CERTIFICATE }}
           RAUC_PRIVATE_KEY: ${{ secrets.RAUC_PRIVATE_KEY }}
@@ -308,7 +343,7 @@ jobs:
         run: pip install 'awscli<1.37.0'
 
       - name: Set version suffix
-        if: ${{ github.event_name != 'release' }}
+        if: ${{ github.event_name != 'release' && inputs.auto_release != true }}
         env:
           VERSION_DEV: ${{ needs.prepare.outputs.version_dev }}
         run: |
@@ -585,3 +620,51 @@ jobs:
           asset_path: |
             SHA256SUMS
             SHA256SUMS.sigstore.json
+
+  publish-auto-release:
+    name: Publish stable release
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.auto_release == true }}
+    needs: [ prepare, build ]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: haos_rk3528-motherboard-${{ inputs.release_version }}.*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify artifacts and create checksums
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          test -n "${RELEASE_VERSION}"
+          cd release-assets
+          ls -l
+          test -f "haos_rk3528-motherboard-${RELEASE_VERSION}.img.xz"
+          test -f "haos_rk3528-motherboard-${RELEASE_VERSION}.raucb"
+          sha256sum haos_rk3528-motherboard-${RELEASE_VERSION}.* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create or update stable GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          test -n "${RELEASE_VERSION}"
+          if gh release view "${RELEASE_VERSION}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Release ${RELEASE_VERSION} already exists; uploading assets."
+            gh release upload "${RELEASE_VERSION}" release-assets/* \
+              --clobber --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${RELEASE_VERSION}" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --title "Home Assistant OS ${RELEASE_VERSION}" \
+              --notes "Automated stable build from upstream Home Assistant OS ${RELEASE_VERSION} for RK3528-Motherboard."
+          fi

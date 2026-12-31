@@ -41,6 +41,8 @@ workflows:
         - 'actions/setup-python@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'mikepenz/action-junit-report@v6.7.1'
+    '.github/workflows/upstream-sync.yaml':
+        - 'actions/checkout@v7.0.1'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
