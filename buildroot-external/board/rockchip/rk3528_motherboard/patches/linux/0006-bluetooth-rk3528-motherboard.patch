@@ -1,0 +1,180 @@
+--- a/drivers/bluetooth/Kconfig
++++ b/drivers/bluetooth/Kconfig
+@@ -511,4 +511,17 @@
+ 
+ 	  Say Y here to compiler support for Intel Bluetooth PCIe device into
+ 	  the kernel or say M to compile it as module (btintel_pcie)
++
++config BT_RK3528_MOTHERBOARD
++	tristate "RK3528-Motherboard AIC8800D80 Bluetooth power sequencing"
++	depends on OF
++	depends on GPIOLIB
++	depends on PINCTRL
++	depends on RFKILL
++	help
++	  Board-specific Bluetooth power sequencing for the RK3528-Motherboard.
++	  It drives the AIC8800D80 reset GPIO and the UART2 RTS GPIO pulse that
++	  are needed before hci_uart attaches to the UART. The board is exposed
++	  as an rfkill switch named bt_default.
++
+ endmenu
+--- a/drivers/bluetooth/Makefile
++++ b/drivers/bluetooth/Makefile
+@@ -53,3 +53,4 @@
+ hci_uart-$(CONFIG_BT_HCIUART_MRVL)	+= hci_mrvl.o
+ hci_uart-$(CONFIG_BT_HCIUART_AML)	+= hci_aml.o
+ hci_uart-objs				:= $(hci_uart-y)
++obj-$(CONFIG_BT_RK3528_MOTHERBOARD)	+= bt_rk3528_motherboard.o
+--- /dev/null
++++ b/drivers/bluetooth/bt_rk3528_motherboard.c
+@@ -0,0 +1,150 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * AIC8800D80 Bluetooth power sequencing for the RK3528-Motherboard.
++ *
++ * Minimal port of the reset and UART RTS pin-mux pulse from Rockchip's
++ * out-of-tree bluetooth rfkill driver. hci_uart attaches to UART2 with the
++ * H4 protocol; this driver only handles the board-specific power-up.
++ */
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/pinctrl/consumer.h>
++#include <linux/platform_device.h>
++#include <linux/rfkill.h>
++
++struct rk3528_mb_bt {
++	struct device *dev;
++	struct rfkill *rfkill;
++	struct gpio_desc *reset;
++	struct gpio_desc *rts;
++	struct pinctrl *pinctrl;
++	struct pinctrl_state *rts_default;
++	struct pinctrl_state *rts_gpio;
++};
++
++static int rk3528_mb_bt_set_block(void *data, bool blocked)
++{
++	struct rk3528_mb_bt *bt = data;
++	int ret;
++
++	if (blocked) {
++		gpiod_set_value_cansleep(bt->reset, 0);
++		return 0;
++	}
++
++	/* Reset pulse, matching the vendor's BT power-up sequence. */
++	gpiod_set_value_cansleep(bt->reset, 0);
++	msleep(20);
++	gpiod_set_value_cansleep(bt->reset, 1);
++
++	if (!bt->rts || !bt->pinctrl)
++		return 0;
++
++	/*
++	 * The AIC8800D80 needs RTS low for 100 ms while the pin is in GPIO
++	 * mode before the UART takes over hardware flow control again.
++	 */
++	ret = pinctrl_select_state(bt->pinctrl, bt->rts_gpio);
++	if (ret) {
++		dev_err(bt->dev, "failed to select BT RTS GPIO state: %d\n",
++			ret);
++		return 0;
++	}
++	gpiod_direction_output(bt->rts, 1); /* ACTIVE_LOW: physical low */
++	msleep(100);
++	gpiod_set_value_cansleep(bt->rts, 0); /* physical high */
++	ret = pinctrl_select_state(bt->pinctrl, bt->rts_default);
++	if (ret)
++		dev_err(bt->dev, "failed to restore BT RTS UART state: %d\n",
++			ret);
++
++	return 0;
++}
++
++static const struct rfkill_ops rk3528_mb_bt_rfkill_ops = {
++	.set_block = rk3528_mb_bt_set_block,
++};
++
++static int rk3528_mb_bt_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct rk3528_mb_bt *bt;
++	int ret;
++
++	bt = devm_kzalloc(dev, sizeof(*bt), GFP_KERNEL);
++	if (!bt)
++		return -ENOMEM;
++	bt->dev = dev;
++
++	bt->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
++	if (IS_ERR(bt->reset))
++		return dev_err_probe(dev, PTR_ERR(bt->reset),
++				     "failed to get BT reset GPIO\n");
++
++	bt->rts = devm_gpiod_get_optional(dev, "uart-rts", GPIOD_ASIS);
++	if (IS_ERR(bt->rts))
++		return dev_err_probe(dev, PTR_ERR(bt->rts),
++				     "failed to get BT RTS GPIO\n");
++	if (bt->rts) {
++		bt->pinctrl = devm_pinctrl_get(dev);
++		if (IS_ERR(bt->pinctrl))
++			return dev_err_probe(dev, PTR_ERR(bt->pinctrl),
++					     "failed to get BT pinctrl\n");
++		bt->rts_default = pinctrl_lookup_state(bt->pinctrl, "default");
++		if (IS_ERR(bt->rts_default))
++			return dev_err_probe(dev, PTR_ERR(bt->rts_default),
++					     "missing BT default pinctrl state\n");
++		bt->rts_gpio = pinctrl_lookup_state(bt->pinctrl, "rts_gpio");
++		if (IS_ERR(bt->rts_gpio))
++			return dev_err_probe(dev, PTR_ERR(bt->rts_gpio),
++					     "missing BT rts_gpio pinctrl state\n");
++	}
++
++	bt->rfkill = rfkill_alloc("bt_default", dev, RFKILL_TYPE_BLUETOOTH,
++				  &rk3528_mb_bt_rfkill_ops, bt);
++	if (!bt->rfkill)
++		return -ENOMEM;
++
++	rfkill_init_sw_state(bt->rfkill, true);
++	ret = rfkill_register(bt->rfkill);
++	if (ret) {
++		rfkill_destroy(bt->rfkill);
++		return ret;
++	}
++
++	platform_set_drvdata(pdev, bt);
++	return 0;
++}
++
++static void rk3528_mb_bt_remove(struct platform_device *pdev)
++{
++	struct rk3528_mb_bt *bt = platform_get_drvdata(pdev);
++
++	rfkill_unregister(bt->rfkill);
++	rfkill_destroy(bt->rfkill);
++	gpiod_set_value_cansleep(bt->reset, 0);
++	if (bt->pinctrl)
++		pinctrl_select_state(bt->pinctrl, bt->rts_default);
++}
++
++static const struct of_device_id rk3528_mb_bt_of_match[] = {
++	{ .compatible = "rk3528,motherboard-bluetooth" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, rk3528_mb_bt_of_match);
++
++static struct platform_driver rk3528_mb_bt_driver = {
++	.probe = rk3528_mb_bt_probe,
++	.remove = rk3528_mb_bt_remove,
++	.driver = {
++		.name = "rk3528-motherboard-bt",
++		.of_match_table = rk3528_mb_bt_of_match,
++	},
++};
++module_platform_driver(rk3528_mb_bt_driver);
++
++MODULE_DESCRIPTION("RK3528-Motherboard AIC8800 Bluetooth power sequencing");
++MODULE_LICENSE("GPL");

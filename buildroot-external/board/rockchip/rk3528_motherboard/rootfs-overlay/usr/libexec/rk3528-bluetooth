@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+# Wait for the AIC8800 Wi-Fi side to load its SDIO firmware and for UART2 to
+# appear. The BT side shares the combo chip with Wi-Fi.
+attempt=0
+switch_ready=0
+while [ "$attempt" -lt 60 ]; do
+    switch_ready=0
+    for directory in /sys/class/rfkill/*; do
+        [ -r "$directory/name" ] || continue
+        if [ "$(cat "$directory/name")" = bt_default ]; then
+            switch_ready=1
+        fi
+    done
+    if [ -d /sys/module/aic8800_fdrv ] && [ -c /dev/ttyS2 ] && [ "$switch_ready" -eq 1 ]; then
+        break
+    fi
+    attempt=$((attempt + 1))
+    sleep 1
+done
+if [ "$attempt" -ge 60 ]; then
+    echo 'RK3528-Motherboard Bluetooth: AIC firmware, UART2 or power switch unavailable' >&2
+    exit 1
+fi
+
+# Power the BT side now that the AIC firmware and UART are available. Block
+# first and then unblock so the kernel driver always emits a fresh reset/RTS
+# pulse, regardless of the boot-time rfkill state.
+for directory in /sys/class/rfkill/*; do
+    [ -r "$directory/name" ] || continue
+    if [ "$(cat "$directory/name")" = bt_default ]; then
+        echo 1 > "$directory/soft"
+        echo 0 > "$directory/soft"
+    fi
+done
+sleep 2
+exec /usr/bin/btattach -B /dev/ttyS2 -P h4 -S 1500000

@@ -1,5 +1,10 @@
 # Home Assistant Operating System
 
+> **Unofficial RK3528 port:** This fork adds a board target for the **RK3528-Motherboard**
+> (4GB / 64–128GB eMMC, AIC8800D80) with an A/B/RAUC boot chain and a GitHub
+> Actions/OTA pipeline. See [README_RK3528.md](README_RK3528.md) for the
+> board status, build instructions, signing-key requirements and known gaps.
+
 Home Assistant Operating System (formerly HassOS) is a Linux based operating system optimized to host [Home Assistant](https://www.home-assistant.io) and its [Apps](https://www.home-assistant.io/apps/).
 
 Home Assistant Operating System uses Docker as its container engine. By default it deploys the Home Assistant Supervisor as a container. Home Assistant Supervisor in turn uses the Docker container engine to control Home Assistant Core and Apps in separate containers. Home Assistant Operating System is **not** based on a regular Linux distribution like Ubuntu. It is built using [Buildroot](https://buildroot.org/) and it is optimized to run Home Assistant. It targets single board compute (SBC) devices like the Raspberry Pi or ODROID but also supports x86-64 systems with UEFI.

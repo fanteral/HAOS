@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+
+# The attach service requires a powered adapter. Supervisor may continue
+# without Bluetooth after the attach service has made its bounded attempt.
+optional=0
+if [ "${1:-}" = --optional ]; then
+    optional=1
+    if [ ! -e /sys/class/bluetooth/hci0 ]; then
+        echo 'RK3528-Motherboard Bluetooth unavailable; continuing Supervisor without Bluetooth' >&2
+        exit 0
+    fi
+fi
+
+read uptime ignored < /proc/uptime
+deadline=$(( ${uptime%.*} + 60 ))
+while :; do
+    if [ -e /sys/class/bluetooth/hci0 ]; then
+        for directory in /sys/class/rfkill/*; do
+            [ -r "$directory/name" ] || continue
+            if [ "$(cat "$directory/name")" = hci0 ]; then
+                echo 0 > "$directory/soft" 2>/dev/null || true
+            fi
+        done
+        /usr/bin/bluetoothctl --timeout 2 power on >/dev/null 2>&1 || true
+        if /usr/bin/bluetoothctl --timeout 2 show 2>/dev/null | grep -q 'Powered: yes'; then
+            echo 'RK3528-Motherboard Bluetooth hci0 powered'
+            exit 0
+        fi
+    fi
+    read uptime ignored < /proc/uptime
+    [ "${uptime%.*}" -lt "$deadline" ] || break
+    sleep 1
+done
+echo 'RK3528-Motherboard Bluetooth did not become powered' >&2
+if [ "$optional" -eq 1 ]; then
+    echo 'Continuing Supervisor; Bluetooth remains unavailable' >&2
+    exit 0
+fi
+exit 1

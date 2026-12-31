@@ -1,0 +1,16 @@
+# Remove HAOS filesystem label links belonging to the other boot medium.
+SUBSYSTEM!="block", GOTO="rk3528_boot_medium_end"
+ENV{DEVTYPE}!="partition", GOTO="rk3528_boot_medium_end"
+ENV{ID_PART_ENTRY_NAME}=="hassos-*", GOTO="rk3528_check_medium"
+ENV{ID_FS_LABEL}!="hassos-boot|hassos-overlay|hassos-data", GOTO="rk3528_boot_medium_end"
+LABEL="rk3528_check_medium"
+IMPORT{cmdline}="rk3528.boot_medium"
+ENV{rk3528.boot_medium}=="sd", ATTRS{type}=="MMC", GOTO="rk3528_ignore_label"
+ENV{rk3528.boot_medium}=="emmc", ATTRS{type}=="SD", GOTO="rk3528_ignore_label"
+GOTO="rk3528_boot_medium_end"
+
+LABEL="rk3528_ignore_label"
+SYMLINK-="disk/by-label/$env{ID_FS_LABEL_ENC}"
+SYMLINK-="disk/by-partlabel/$env{ID_PART_ENTRY_NAME}"
+
+LABEL="rk3528_boot_medium_end"

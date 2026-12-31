@@ -1,0 +1,22 @@
+RK3528 uses the RKRNG register interface implemented by the RK3576 driver.
+
+--- a/drivers/char/hw_random/rockchip-rng.c
++++ b/drivers/char/hw_random/rockchip-rng.c
+@@ -466,6 +466,7 @@
+ 
+ static const struct of_device_id rk_rng_dt_match[] = {
+ 	{ .compatible = "rockchip,rk3568-rng", .data = (void *)&rk3568_soc_data },
++	{ .compatible = "rockchip,rk3528-rng", .data = (void *)&rk3576_soc_data },
+ 	{ .compatible = "rockchip,rk3576-rng", .data = (void *)&rk3576_soc_data },
+ 	{ .compatible = "rockchip,rk3588-rng", .data = (void *)&rk3588_soc_data },
+ 	{ /* sentinel */ },
+--- a/Documentation/devicetree/bindings/rng/rockchip,rk3588-rng.yaml
++++ b/Documentation/devicetree/bindings/rng/rockchip,rk3588-rng.yaml
+@@ -14,6 +14,7 @@
+ properties:
+   compatible:
+     enum:
++      - rockchip,rk3528-rng
+       - rockchip,rk3576-rng
+       - rockchip,rk3588-rng
+ 

@@ -1,0 +1,19 @@
+[Unit]
+Description=RK3528-Motherboard AIC8800D80 Bluetooth H4 UART
+After=systemd-modules-load.service systemd-udev-trigger.service bluetooth.service aic8800-r69-load.service
+Wants=bluetooth.service aic8800-r69-load.service
+Before=haos-supervisor.service
+Conflicts=serial-getty@ttyS2.service
+ConditionPathExistsGlob=/sys/bus/sdio/devices/*
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/modprobe hci_uart
+ExecStart=/usr/libexec/rk3528-bluetooth
+ExecStartPost=/usr/libexec/rk3528-bluetooth-ready
+TimeoutStartSec=150
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

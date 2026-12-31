@@ -1,0 +1,24 @@
+--- a/drivers/mmc/sdhci.c
++++ b/drivers/mmc/sdhci.c
+@@ -245,6 +245,21 @@
+ 		time++;
+ 		udelay(1000);
+ 	}
++
++#if CONFIG_IS_ENABLED(DM_MMC)
++	/*
++	 * RK3528-Motherboard handoff: the first write after MMC reinitialization
++	 * otherwise reports DATA_CRC | DATA_END_BIT. Resetting only the data
++	 * path before a write avoids the fault in both PIO and SDMA modes.
++	 * Keep this opt-in for the verified board; other hosts are unchanged.
++	 */
++	if (data && data->flags == MMC_DATA_WRITE &&
++	    dev_read_bool(dev, "rk3528,reset-data-before-write")) {
++		sdhci_reset(host, SDHCI_RESET_DATA);
++		if (sdhci_readb(host, SDHCI_SOFTWARE_RESET) & SDHCI_RESET_DATA)
++			return -ETIMEDOUT;
++	}
++#endif
+ 
+ 	sdhci_writel(host, SDHCI_INT_ALL_MASK, SDHCI_INT_STATUS);
+ 

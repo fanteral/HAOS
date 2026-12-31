@@ -1,0 +1,345 @@
+# RK3528-Motherboard 的 Home Assistant OS 移植
+
+这是以官方 Home Assistant OS `19.0` 为基线、参考
+[kidd8509/homeassistant-r69max-rk3528](https://github.com/kidd8509/homeassistant-r69max-rk3528)
+的 RK3528 主线移植，并新增 `rk3528-motherboard` 板级支持的分支。
+
+`RK3528-Motherboard` 是这套固件使用的通用板型标识，不是二手机器的销售型号。
+适用硬件为 **RK3528、4GB RAM、64GB/128GB eMMC、AIC8800D80 的板子**。
+本仓库补充了板级设备树、U-Boot proper、A/B 与 RAUC 启动链、eMMC 首刷工具和
+AIC8800D80 蓝牙支持。
+
+> 当前仍是**开发版**：核心补丁和代码已完成离线检查，但还没有跑完首次 Buildroot/Actions
+> 构建，也没有在实机上完成 eMMC 启动、蓝牙和无线验收。不要把它当作稳定版发布。
+
+---
+
+## 存储与启动形态
+
+本板**没有 SD/TF 卡槽**，只从 eMMC 启动。实机 Linux 的 MMC 编号为：
+
+- `mmc0`：RK3528 的 SD 主机，控制器存在但没有卡；
+- `mmc1`：eMMC（`mmcblk1`）；
+- `mmc2`：AIC8800D80 SDIO Wi-Fi（不是 SD 卡槽）。
+
+内核 DTS 保留了厂商 DTB 中的 `&sdmmc` 和 SD 稳压器，使 Linux 的编号继续是
+`mmc0=SD 主机 / mmc1=eMMC / mmc2=Wi-Fi`。这不是在等待 SD 卡，也不是启动介质。
+`&sdio0` 则是 Wi-Fi 的 SDIO 总线。
+
+镜像按 **eMMC 启动形态**构建：`haos-hook.sh` 调用
+`uboot-proper/build.sh ... emmc`，因此：
+
+- 第一级 U-Boot 从 eMMC 的 FAT 分区读取 `boot.scr`；
+- `boot.scr` 把控制权交给本仓库构建的 U-Boot proper；
+- U-Boot proper 的启动命令和 handoff 脚本都使用 eMMC（U-Boot `devnum 0`）；
+- Linux 中 eMMC 仍然是 `mmcblk1`。
+
+---
+
+## 当前状态
+
+### 已完成并做过离线检查
+
+- 内核补丁 `0001`–`0005` 可干净应用到 Linux **6.18.70**：
+  - hwrng、Rockchip USB2 PHY 简化/clkout、RK3528 USB PHY；
+  - RK3528 显示/HDMI/VOP 支持。
+- 新增蓝牙补丁 `0006-bluetooth-rk3528-motherboard.patch`：
+  - 主线内核中新增一个板级 `rfkill` 驱动，负责 AIC8800D80 的 BT reset 和 UART2 RTS
+    引脚复用脉冲，等价于厂商 `bluetooth-platdata`/`rfkill-bt` 中本板需要的部分；
+  - 内核配置启用 `CONFIG_BT_HCIUART_H4` 与 `CONFIG_BT_RK3528_MOTHERBOARD`。
+- 内核 DTS（含蓝牙节点）用 dtc 1.7.2 编译通过；
+- U-Boot 2026.04 的 sdhci 补丁可应用，U-Boot proper DTS 编译通过；
+- 厂商第一级 U-Boot 的启动命令包含 `distro_bootcmd` 与 `boot.scr`，
+  “FAT boot.scr → U-Boot proper → A/B 槽”的接力路径在机制上成立；
+- 第一级 loader（`idbloader.img`、`u-boot.itb`）的 SHA256 已固定并在构建时校验；
+- 已添加 `rk3528-bluetooth.service`、复位驱动模块、UART 就绪检查和
+  Supervisor 启动保护；Supervisor 在蓝牙不可用时仍会继续启动；
+- 已添加带厂商保留区保护、前置备份和回读校验的 eMMC 首刷脚本；
+- GitHub Actions 工作流 YAML 通过解析检查。
+
+### 尚未完成
+
+- **首次完整 Buildroot/Actions 构建**（首次需要数小时）和实机启动验证；
+- **首次 MaskROM 刷写验收**：镜像和刷写脚本已准备好，但还没有在硬件上执行；
+- **蓝牙实机验收**：软件链路已实现，但 `btattach`/HCI 初始化仍需实机确认；
+- **USB 3.0 速率**：DTS 沿用 R69MAX 的 USB3 控制器 + USB2 PHY/`high-speed` 路径，
+  需要实测；
+- **eMMC HS400**：当前按安全设置 52MHz 运行，未启用厂商 HS400；
+- 模拟 AV、前部显示、红外、RTC 等尚未实现；
+- 首次启动、Wi-Fi、有线、HDMI、USB、LED 的实机验收。
+
+---
+
+## 硬件与软件基线
+
+| 项目 | 值 |
+| --- | --- |
+| 板型标识 | `RK3528-Motherboard`（`BOARD_ID=rk3528-motherboard`） |
+| SoC | Rockchip RK3528（4×Cortex-A53） |
+| 内存 / 存储 | 4GB RAM、64GB/128GB eMMC（无 SD/TF 槽） |
+| 有线 | GMAC1（`ffbe0000`），RTL8211F，PHY 地址 1，复位 GPIO4_C3，`tx_delay=0x30` |
+| Wi-Fi | AIC8800D80，SDIO；使能/复位 GPIO1_A7，150MHz |
+| 蓝牙 | UART2（`ttyS2`），reset GPIO1_C2，RTS GPIO1_B2，H4 1500000，硬件流控 |
+| 显示/音频 | HDMI 输出与 HDMI 音频；模拟 AV 暂未启用 |
+| 指示灯 | 红色电源灯 GPIO4_B3，默认点亮 |
+| 内核 | 上游 Linux 6.18.70 + RK3528 补丁 0001–0006 |
+| U-Boot | 第一级：厂商 loader；第二级：官方 U-Boot 2026.04 |
+| 启动/更新 | A/B 槽、RAUC、bootstate 分区（p6） |
+| HAOS | 19.0，Supervisor machine `qemuarm-64`，aarch64 |
+| DTS compatible | `"rockchip,rk3528"`（不包含任何渠道/厂商销售型号） |
+| OS-Agent board | `RK3528Motherboard` |
+
+---
+
+## 板级文件与实现
+
+板级目录：`buildroot-external/board/rockchip/rk3528_motherboard/`
+
+- `dts/rockchip/rk3528-motherboard.dts`、`rk3528-motherboard-display.dtsi`：
+  主线内核设备树；
+- `loader/`：厂商第一级 **持久** bootloader、来源说明、`COPYING.rkbin` 和 SHA256；
+- `uboot-proper/`：U-Boot 2026.04 的板级 DTS、defconfig、构建脚本和 sdhci 补丁；
+- `uboot-ab.ush` / `uboot-boot.ush`：A/B 启动和救援脚本；
+- `meta`、`genimage.cfg`、`system.conf.gtpl`、`manifest.raucm.gtpl`、`rauc-hook`；
+- `kernel-peripherals.config`：eMMC、蓝牙等板级内核配置；
+- `rootfs-overlay/`：
+  - `usr/libexec/rk3528-bluetooth`：等待 AIC Wi-Fi 驱动和 UART2 就绪，触发一次
+    BT 电源时序后用 `btattach -B /dev/ttyS2 -P h4 -S 1500000` 挂载 HCI；
+    服务本身排在 `aic8800-r69-load.service` 之后，避免在 AIC 固件初始化完成前复位；
+  - `usr/libexec/rk3528-bluetooth-ready`：等待 `hci0`、解除 rfkill 并执行
+    `bluetoothctl power on`；带 `--optional` 时失败不会阻止 Supervisor；
+  - `usr/lib/systemd/system/rk3528-bluetooth.service`：开机服务；
+  - `usr/lib/systemd/system/haos-supervisor.service.d/20-rk3528-bluetooth.conf`：
+    Supervisor 启动前的可选检查；
+  - `etc/modules-load.d/rk3528-bluetooth.conf`：加载 `hci_uart` 和板级 BT 电源驱动；
+  - `etc/systemd/system/multi-user.target.wants/rk3528-bluetooth.service`：启用服务；
+  - `etc/systemd/system/serial-getty@ttyS2.service -> /dev/null`：禁止 UART2 上的登录提示
+    抢占蓝牙串口；
+  - `usr/lib/udev/rules.d/61-rk3528-boot-medium.rules`：避免另一启动介质的标签冲突。
+- `patches/linux/0001..0006`：RK3528 主线内核支持与蓝牙电源驱动；
+- 配置文件：`buildroot-external/configs/rk3528_motherboard_defconfig`。
+
+启动变量统一使用通用前缀：
+
+- `rk3528.ab=1`：表明 A/B 引导链已启用，RAUC hook 用它拒绝旧布局的在线升级；
+- `rk3528.boot_medium=emmc`：启动介质；
+- `rk3528-ab-layout.txt` / `rk3528-ab-v1`：镜像布局标记，供后续兼容性检查使用。
+
+`meta` 中的关键字段：
+
+```sh
+BOARD_ID=rk3528-motherboard
+BOARD_NAME="RK3528-Motherboard"
+KERNEL_FILE=rk3528-motherboard-kernel
+```
+
+---
+
+## GitHub Actions 构建
+
+### 1. 准备仓库
+
+1. 把本目录推送到 GitHub 仓库。**仓库必须公开**：Supervisor 需匿名读取 Release 才能在线升级。
+2. 确认 Actions 已启用。
+3. 在 Settings → Secrets and variables → Actions 设置 RAUC 密钥（见下）。
+
+### 2. 生成并保存 RAUC 密钥（只需一次）
+
+RAUC 密钥决定设备是否接受以后的 OTA。**首次刷入的镜像和以后所有包必须使用同一套密钥**；
+丢失私钥或更换密钥只能整机重刷。
+
+```bash
+# 在仓库根目录执行；生成 key.pem / cert.pem
+./buildroot-external/scripts/generate-signing-key.sh cert.pem key.pem
+
+# 备份到安全的地方，不要提交到 Git
+```
+
+在 GitHub 仓库设置两个 Secrets：
+
+- `RAUC_CERTIFICATE`：`cert.pem` 的全部内容
+- `RAUC_PRIVATE_KEY`：`key.pem` 的全部内容
+
+> 手动触发构建时，如果 Secrets 未设置，工作流会生成一次性自签名密钥，只适合临时验证，
+> **不要用这种镜像发布 OTA**。正式 Release 构建会强制要求这两个 Secrets。
+
+### 3. 手动构建测试
+
+Actions → **OS build** → Run workflow：
+
+- `boards`：`rk3528-motherboard`（默认）
+- `publish`：`false`（fork 上不支持 R2 发布）
+- `run_tests`：`false`
+- `hassio_channel`：
+  - `default`：手动构建走 **dev** 通道；
+  - `beta`：beta 通道（当前包含支持自定义更新源的 Supervisor 2026.12.5）；
+  - `stable`：stable 通道。
+
+构建完成后，Actions run 页面应包含：
+
+- `haos_rk3528-motherboard-<version>.img.xz`：eMMC 启动形态整盘镜像
+- `haos_rk3528-motherboard-<version>.raucb`：RAUC 升级包
+
+工作流会自动：
+
+- 把 `BR2_PACKAGE_HASSIO_OS_UPDATE_REPO` 设为当前 GitHub 仓库；
+- 下载 U-Boot 2026.04 源码包（SHA256
+  `fcf947fe716e77b698208adb5c2fd7240fc629ca46df8e1ed35d64cbbe42219d`）到构建缓存；
+- 补全 Git 历史，供 Makefile 计算 `SOURCE_DATE_EPOCH`。
+
+### 4. 发布 Release（用于在线升级）
+
+1. 版本号由 `buildroot-external/meta` 决定（当前 `19.0`）；
+   **Release tag 必须等于该版本号**，例如 `19.0`。
+2. 在 GitHub 创建 Release，tag 为 `19.0`，发布（不能是 draft）。
+   - pre-release → 走 beta 通道；
+   - 正式版 → 走 stable 通道。
+3. 工作流在 `release: published` 上构建并上传资产。
+4. 资产名必须为
+   `haos_rk3528-motherboard-<version>.raucb`（由 HAOS 构建名和 `BOARD_ID` 生成）。
+
+### 5. 在线升级的前提
+
+- HAOS **19.0** 的 OS 侧包含 `SUPERVISOR_OS_UPDATE_REPO` 支持；
+- Supervisor 侧该能力在 **2026.12.5** 才合入。截至 2026-12-31：
+  - stable 仍是 2026.12.4，beta 是 2026.12.5。
+- 因此：
+  - 想**立即测试**在线升级，构建时选 `beta`（或 `dev`）；
+  - stable 镜像要等 Supervisor 自动升级到 2026.12.5 后，才会从本仓库读取 OS 更新。
+    期间 HA Core、Supervisor 和官方加载项仍正常更新。
+- Supervisor 只把 **OS** 更新指向本仓库；Core/加载项仍走官方通道。
+- Release tag 只能是 `19.0`、`19.0.rc1`、`19.0.dev0` 这类格式，不能是 `19.0.1`。
+- 使用自定义 OS 更新源后，Supervisor 会把系统标记为 `custom_update_source`（unsupported），
+  这是功能标记，不是系统不可用。
+- Release 必须是公开仓库中的非 draft 发布，设备必须能访问 `api.github.com` 和 `github.com`。
+
+---
+
+## 首次刷入 eMMC 与回滚
+
+本板没有 SD/TF 槽，镜像已按 **eMMC 启动形态**构建。第一次必须通过 USB MaskROM/Loader
+写一次 eMMC，之后才能使用 A/B 在线升级。
+
+### 刷写前
+
+- **备份原厂 18.4 系统与 HA 数据**；保留已获取的厂商 18.3 首刷包用于救砖。
+- 从本仓库取得首刷工具，不再依赖在线厂商下载地址：
+  - `tools/usb-loader.bin`：RAM 下载 loader，SHA256
+    `7eaf294dd9f7e569e5788f91925fad443455a91d5153cffbe1c58f6038562239`；
+  - `tools/rkdeveloptool/macos-arm64/rkdeveloptool`：macOS arm64 工具，SHA256
+    `1a328d45b3fc840e254cfb4ba410549f2e8003c0323f12350fd0048c430aca14`；
+  - 同目录保留 `COPYING.rkdeveloptool` 和 `rkdeveloptool-source.tar.xz`。
+- 按原有硬件流程让盒子进入 MaskROM/Loader，并用 USB 连接电脑。
+- 厂商/RKSS 扇区 `[7168,10240)` 必须保留；**不能**用 `rkdeveloptool wl 0` 一次写完整盘。
+
+### 推荐：使用刷写脚本
+
+```sh
+python3 tools/flash-emmc.py haos_rk3528-motherboard-19.0.img.xz
+```
+
+脚本会：
+
+- 流式解压并校验镜像，把镜像分成 `[0,7168)` 和 `[10240,end)` 两段；
+- 确认镜像中被跳过的区域是全零；
+- 核对 RK3528 USB ID 与芯片，下载仓库内的 RAM loader；
+- 备份前 16MiB 以及厂商/RKSS 区域；
+- 写入两段，并对全部已写扇区回读校验，必要时有限次数重试修复；
+- 确认厂商/RKSS 区域未变化后才重启盒子。
+
+默认使用仓库内的 macOS arm64 工具；其他平台可用 `--tool PATH` 指定兼容的
+`rkdeveloptool`。`--yes` 可跳过交互确认。脚本及工具说明见
+[`tools/README.md`](tools/README.md)。
+
+### 手动方式（不使用脚本时）
+
+以下命令假设已进入 MaskROM/Loader，并在仓库根目录执行；`xz` 需要已安装。
+
+```sh
+RK=./tools/rkdeveloptool/macos-arm64/rkdeveloptool
+
+$RK db tools/usb-loader.bin               # 下载 RAM loader
+sleep 2
+$RK rl 0 32768 backup-head16M.bin         # 备份前 16MiB（含引导区和保留区）
+
+xz -dk haos_rk3528-motherboard-19.0.img.xz
+dd if=haos_rk3528-motherboard-19.0.img of=image-head.bin bs=512 count=7168
+dd if=haos_rk3528-motherboard-19.0.img of=image-system.bin bs=512 skip=10240
+
+$RK wl 0 image-head.bin
+$RK wl 10240 image-system.bin
+$RK rd
+```
+
+- 第一段是 sector `0..7167`，第二段从 sector `10240` 开始；中间的厂商/RKSS 扇区保持原样。
+- 镜像内已包含厂商第一级 loader 和以 **eMMC 模式**构建的 U-Boot proper。
+- 如果 `rl` 报告存储未就绪，等待几秒重试；如果写入失败，请使用你保存的厂商 18.3
+  首刷包恢复，**不要混用其他 RK3528 板子的 loader**。
+- 拔掉 USB 刷机线，接独立电源和网线；首次启动等待几分钟。
+- 启动链：MaskROM → 第一级 U-Boot → FAT 中的 `boot.scr` → U-Boot proper →
+  A/B 槽。第一级与 U-Boot proper 均从 eMMC 读取；Linux 中 eMMC 是 `mmcblk1`。
+
+> 这是第一次刷入。之后在 HA 中通过自定义 Release 的 RAUC 升级 OS，不需要再拆机。
+> 原厂系统使用另一套 RAUC 密钥，不能直接在线升级到本镜像；必须先完成这一次整机写入。
+> 目前还没有实机刷写/启动记录，第一次执行请保留完整日志和备份。
+
+---
+
+## 蓝牙实现说明
+
+AIC8800D80 的 Wi-Fi 和蓝牙共用组合芯片：
+
+- Wi-Fi 走 SDIO，由 `aic8800_fdrv` 模块加载；
+- 蓝牙走 UART2，以 HCI H4 协议、1500000 波特率挂载；
+- 板载 BT reset 是 GPIO1_C2（高有效），UART RTS 是 GPIO1_B2（低有效）。
+
+厂商 6.1 内核依靠 `bluetooth-platdata`/`rfkill-bt` 驱动做 `bt_default` 的复位和
+RTS pinmux 脉冲；主线 6.18 没有该驱动，且只有在内核里切换 pinmux 才能在复位后把
+RTS 交还给 UART。因此本仓库新增了最小板级驱动
+`patches/linux/0006-bluetooth-rk3528-motherboard.patch`：
+
+1. 注册名为 `bt_default` 的 rfkill，初始为 blocked，reset 保持低电平；
+2. 首次解除阻塞时：reset 低 20ms → 高；RTS 切到 GPIO，低 100ms → 高，再切回 UART；
+3. 用户态随后执行 `btattach`，等 `hci0` 出现后解除 rfkill 并 `bluetoothctl power on`。
+
+如果蓝牙没有启动，进入 Terminal & SSH 加载项后检查：
+
+```sh
+journalctl -u rk3528-bluetooth -b
+lsmod | grep -E 'bt_rk3528|hci_uart|aic8800'
+dmesg | grep -iE 'bluetooth|aic8800|ttyS2'
+ls /sys/class/bluetooth /sys/class/rfkill
+```
+
+---
+
+## 已知缺口
+
+1. **完整构建和实机验收尚未进行**：首次 Actions 运行可能暴露内核、U-Boot 或配置问题。
+2. **蓝牙代码未在硬件上验证**：包括 `rfkill` 时序、`btattach` 和 HCI 固件加载。
+3. **AIC8800 Wi-Fi MAC 仍使用 R69MAX 命名空间**：
+   `aic8800-r69-load` 以 `r69max-wifi-v1:<eMMC CID>` 生成稳定 MAC。功能上可用，
+   但命名仍来自参考板；如果已有机型刷过此固件，重新命名会改变 MAC，需要另行评估。
+4. **USB3.0 速度未验收**：R69MAX 的 DTS 使用 USB2 PHY，`maximum-speed = "high-speed"`。
+5. **eMMC HS400 未启用**：当前 52MHz；后续可按厂商结果启用并做稳定性测试。
+6. **Host SSH / root 默认密码未启用**：为避免公开默认密码，本移植移除了 R69MAX 的宿主
+   OpenSSH 和默认 root 密码；Terminal & SSH 加载项仍可使用。
+7. **R69MAX 参考目标不完整**：本仓库没有导入 R69MAX 的“预装 Core”补丁 4 和 9–12 等
+   可选补丁，仅保留其核心 RK3528 板级支持作为参考；Actions 只构建 `rk3528-motherboard`。
+
+---
+
+## 来源与许可
+
+- 上游 HAOS 为 Apache-2.0；R69MAX 移植补丁来自公开仓库
+  <https://github.com/kidd8509/homeassistant-r69max-rk3528>（其仓库未附 LICENSE，
+  公开分发前请确认许可或只保留独立编写并注明来源的部分）。
+- 第一级 loader（`idbloader.img`、`u-boot.itb`）、RAM loader 和 macOS
+  `rkdeveloptool` 来自厂商 18.3 首刷包；保留了 `COPYING.rkbin`、
+  `COPYING.rkdeveloptool` 和 `rkdeveloptool-source.tar.xz`。这些是厂商/上游二进制，
+  不是本仓库从源码构建的。U-Boot 为 GPL-2.0-or-later。
+- 厂商 18.4 DTB/DTS、RK3528 SoC dtsi 以及厂商蓝牙/升级脚本仅用于分析，本仓库没有
+  直接复制其完整源码树。
+- 新增内核蓝牙驱动位于 `drivers/bluetooth/bt_rk3528_motherboard.c`，按
+  GPL-2.0-or-later 标识；实现的触发流程参考了公开的 Rockchip `rfkill-bt` 驱动行为。
+- Actions 工作流改编自 <https://github.com/jianyun8023/operating-system> 的单板构建方式。

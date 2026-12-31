@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+[ "${1:-}" = install-check ] || exit 1
+[ "$RAUC_MF_COMPATIBLE" = "$RAUC_SYSTEM_COMPATIBLE" ] || exit 10
+# Fixed-A legacy images require the explicit initial migration, never an OTA.
+grep -qw 'rk3528.ab=1' /proc/cmdline || { echo 'RK3528-Motherboard A/B bootloader migration required' >&2; exit 10; }
+boot=$(readlink -f /dev/disk/by-label/hassos-boot)
+disk=${boot%p1}
+[ "$disk" != "$boot" ] || exit 10
+root=$(findmnt -n -o SOURCE /)
+case "$root" in "${disk}p3"|"${disk}p5") ;; *) echo 'Root and boot are on different media' >&2; exit 10;; esac
+for pair in hassos-bootstate:6 hassos-kernel0:2 hassos-system0:3 hassos-kernel1:4 hassos-system1:5; do
+    label=${pair%:*}; number=${pair#*:}
+    [ "$(readlink -f "/dev/disk/by-partlabel/$label")" = "${disk}p${number}" ] || { echo "Wrong medium: $label" >&2; exit 10; }
+done
+fw_printenv BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT >/dev/null || { echo 'Unreadable bootstate' >&2; exit 10; }
