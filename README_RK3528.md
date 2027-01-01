@@ -9,8 +9,8 @@
 本仓库补充了板级设备树、U-Boot proper、A/B 与 RAUC 启动链、eMMC 首刷工具和
 AIC8800D80 蓝牙支持。
 
-> 当前仍是**开发版**：核心补丁和代码已完成离线检查，但还没有跑完首次 Buildroot/Actions
-> 构建，也没有在实机上完成 eMMC 启动、蓝牙和无线验收。不要把它当作稳定版发布。
+> 当前 **19.0 已在实机启动**：eMMC、Ethernet、HDMI 输出和 Home Assistant 前端可用。
+> Wi-Fi、蓝牙、音频、USB、LED 和部分性能配置仍在验收中，不要把它当作完整适配的稳定版。
 
 ---
 
@@ -42,8 +42,12 @@ SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 
 
 ## 当前状态
 
-### 已完成并做过离线检查
+### 已完成
 
+- 19.0 已通过 GitHub Actions 构建并实机刷入：eMMC 启动、Ethernet、HDMI 输出和
+  Home Assistant 前端正常；
+- 主机调试 SSH 配置使用官方 Dropbear（端口 22222），需通过 FAT32 `CONFIG` U 盘根目录的
+  `authorized_keys` 导入公钥后启用；
 - 内核补丁 `0001`–`0005` 可干净应用到 Linux **6.18.70**：
   - hwrng、Rockchip USB2 PHY 简化/clkout、RK3528 USB PHY；
   - RK3528 显示/HDMI/VOP 支持。
@@ -64,14 +68,13 @@ SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 
 
 ### 尚未完成
 
-- **首次完整 Buildroot/Actions 构建**（首次需要数小时）和实机启动验证；
-- **首次 MaskROM 刷写验收**：镜像和刷写脚本已准备好，但还没有在硬件上执行；
 - **蓝牙实机验收**：软件链路已实现，但 `btattach`/HCI 初始化仍需实机确认；
+- **Wi-Fi 实机验收**：AIC8800 SDIO 驱动、固件加载、连接、吞吐和重连仍需实机确认；
+- **HDMI 音频、USB 主机、LED、温度传感器**仍需实机验证；
 - **USB 3.0 速率**：DTS 沿用 R69MAX 的 USB3 控制器 + USB2 PHY/`high-speed` 路径，
   需要实测；
 - **eMMC HS400**：当前按安全设置 52MHz 运行，未启用厂商 HS400；
-- 模拟 AV、前部显示、红外、RTC 等尚未实现；
-- 首次启动、Wi-Fi、有线、HDMI、USB、LED 的实机验收。
+- 模拟 AV、前部显示、红外、RTC 等尚未实现。
 
 ---
 
@@ -399,7 +402,7 @@ $RK rd
 
 > 这是第一次刷入。之后在 HA 中通过自定义 Release 的 RAUC 升级 OS，不需要再拆机。
 > 原厂系统使用另一套 RAUC 密钥，不能直接在线升级到本镜像；必须先完成这一次整机写入。
-> 目前还没有实机刷写/启动记录，第一次执行请保留完整日志和备份。
+> 19.0 已完成实机首次刷入和启动；首次操作仍建议保留完整日志和备份。
 
 ---
 
@@ -420,7 +423,7 @@ RTS 交还给 UART。因此本仓库新增了最小板级驱动
 2. 首次解除阻塞时：reset 低 20ms → 高；RTS 切到 GPIO，低 100ms → 高，再切回 UART；
 3. 用户态随后执行 `btattach`，等 `hci0` 出现后解除 rfkill 并 `bluetoothctl power on`。
 
-如果蓝牙没有启动，进入 Terminal & SSH 加载项后检查：
+如果蓝牙没有启动，通过主机 SSH（端口 22222）或 Terminal & SSH 加载项检查：
 
 ```sh
 journalctl -u rk3528-bluetooth -b
@@ -433,17 +436,19 @@ ls /sys/class/bluetooth /sys/class/rfkill
 
 ## 已知缺口
 
-1. **完整构建和实机验收尚未进行**：首次 Actions 运行可能暴露内核、U-Boot 或配置问题。
+1. **完整硬件验收尚未完成**：启动、Ethernet、HDMI 和 HA 前端已验证；
+   Wi-Fi、蓝牙、音频、USB、LED 等仍需实机确认。
 2. **蓝牙代码未在硬件上验证**：包括 `rfkill` 时序、`btattach` 和 HCI 固件加载。
 3. **AIC8800 Wi-Fi MAC 仍使用 R69MAX 命名空间**：
    `aic8800-r69-load` 以 `r69max-wifi-v1:<eMMC CID>` 生成稳定 MAC。功能上可用，
    但命名仍来自参考板；如果已有机型刷过此固件，重新命名会改变 MAC，需要另行评估。
 4. **USB3.0 速度未验收**：R69MAX 的 DTS 使用 USB2 PHY，`maximum-speed = "high-speed"`。
 5. **eMMC HS400 未启用**：当前 52MHz；后续可按厂商结果启用并做稳定性测试。
-6. **Host SSH / root 默认密码未启用**：为避免公开默认密码，本移植移除了 R69MAX 的宿主
-   OpenSSH 和默认 root 密码；Terminal & SSH 加载项仍可使用。
-7. **R69MAX 参考目标不完整**：本仓库没有导入 R69MAX 的“预装 Core”补丁 4 和 9–12 等
-   可选补丁，仅保留其核心 RK3528 板级支持作为参考；Actions 只构建 `rk3528-motherboard`。
+6. **Host SSH**：使用官方 Dropbear（端口 22222），没有密码登录；需通过 `CONFIG` U 盘导入
+   `authorized_keys` 后才启动。未启用默认 root 密码。
+7. **旧 R69MAX 目标已移除**：R69MAX 板级目标、旧构建脚本和其专用显示包已从仓库删除，
+   Actions 只构建 `rk3528-motherboard`。本板 Wi-Fi 仍依赖 `aic8800-r69` 驱动包，因此该
+   包名中的 `r69` 保留。
 
 ---
 

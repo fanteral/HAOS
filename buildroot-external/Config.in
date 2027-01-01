@@ -22,5 +22,3 @@ source "$BR2_EXTERNAL_HAOS_PATH/package/vcgencmd/Config.in"
 source "$BR2_EXTERNAL_HAOS_PATH/package/xe-guest-utilities/Config.in"
 
 source "$BR2_EXTERNAL_HAOS_PATH/package/aic8800-r69/Config.in"
-
-source "$BR2_EXTERNAL_HAOS_PATH/package/openvfd-r69/Config.in"

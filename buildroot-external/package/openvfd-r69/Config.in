@@ -1,3 +1,0 @@
-config BR2_PACKAGE_OPENVFD_R69
-	bool "R69MAX OpenVFD"
-	depends on BR2_LINUX_KERNEL
