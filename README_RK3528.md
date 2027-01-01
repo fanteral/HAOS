@@ -34,6 +34,10 @@ AIC8800D80 蓝牙支持。
 - U-Boot proper 的启动命令和 handoff 脚本都使用 eMMC（U-Boot `devnum 0`）；
 - Linux 中 eMMC 仍然是 `mmcblk1`。
 
+第一级 `u-boot.itb` 在 eMMC 上有两份：8 MiB 主份和 10 MiB 备份。Rockchip
+SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 MiB 备份时启动链
+会停在 MaskROM。镜像生成的 `image-spl-spl.cfg` 现在会同时写入两份。
+
 ---
 
 ## 当前状态
@@ -52,6 +56,7 @@ AIC8800D80 蓝牙支持。
 - 厂商第一级 U-Boot 的启动命令包含 `distro_bootcmd` 与 `boot.scr`，
   “FAT boot.scr → U-Boot proper → A/B 槽”的接力路径在机制上成立；
 - 第一级 loader（`idbloader.img`、`u-boot.itb`）的 SHA256 已固定并在构建时校验；
+  `u-boot.itb` 会同时写入 8 MiB 主份和 10 MiB 备份；
 - 已添加 `rk3528-bluetooth.service`、复位驱动模块、UART 就绪检查和
   Supervisor 启动保护；Supervisor 在蓝牙不可用时仍会继续启动；
 - 已添加带厂商保留区保护、前置备份和回读校验的 eMMC 首刷脚本；

@@ -11,6 +11,10 @@ The first 16 MiB are the `spl.img` partition. `idbloader.img` is loaded at
 sector 0 onward and then continue at sector 10240, leaving the gap in between
 untouched.
 
+The same `u-boot.itb` must also be written at 10 MiB (sector 20480). Rockchip's
+SPL falls back to this second copy; the vendor image has it, and without it the
+boot chain stays in MaskROM after the SPL.
+
 The expected hashes are recorded in `loader.sha256`. The vendor
 `image-head.bin` / `image-system.bin` were only read, not modified.
 
