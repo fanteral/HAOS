@@ -1,0 +1,48 @@
+dt-bindings: thermal: rockchip: add RK3528 TSADC
+
+RK3528 has a single-channel TSADC with separate tsadc, apb_pclk and tsen
+clocks, and its trim data is described on per-sensor child nodes. Extend
+the Rockchip thermal binding for the new compatible and clock layout.
+--- a/Documentation/devicetree/bindings/thermal/rockchip-thermal.yaml
++++ b/Documentation/devicetree/bindings/thermal/rockchip-thermal.yaml
+@@ -20,6 +20,7 @@
+       - rockchip,rk3328-tsadc
+       - rockchip,rk3368-tsadc
+       - rockchip,rk3399-tsadc
++      - rockchip,rk3528-tsadc
+       - rockchip,rk3568-tsadc
+       - rockchip,rk3576-tsadc
+       - rockchip,rk3588-tsadc
+@@ -33,12 +34,15 @@
+ 
+   clocks:
+     minItems: 2
+-    maxItems: 2
++    maxItems: 3
+ 
+   clock-names:
++    minItems: 2
++    maxItems: 3
+     items:
+       - const: tsadc
+       - const: apb_pclk
++      - const: tsen
+ 
+   nvmem-cells:
+     items:
+@@ -127,6 +131,7 @@
+               - rockchip,px30-tsadc
+               - rockchip,rk3366-tsadc
+               - rockchip,rk3399-tsadc
++              - rockchip,rk3528-tsadc
+               - rockchip,rk3568-tsadc
+     then:
+       required:
+@@ -150,6 +155,7 @@
+           compatible:
+             contains:
+               enum:
++                - rockchip,rk3528-tsadc
+                 - rockchip,rk3568-tsadc
+                 - rockchip,rk3576-tsadc
+     then:
