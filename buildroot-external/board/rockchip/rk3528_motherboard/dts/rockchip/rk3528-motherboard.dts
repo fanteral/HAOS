@@ -220,11 +220,10 @@
 		interrupts = <GIC_SPI 152 IRQ_TYPE_LEVEL_HIGH>;
 		power-domains = <&power RK3528_PD_VPU>;
 		resets = <&cru SRST_A_USB3OTG>;
-		/* Use the board's validated USB2 PHY path on this connector. */
+		/* DWC3 host with the board's USB2 OTG PHY and USB3 combo PHY. */
 		dr_mode = "host";
-		maximum-speed = "high-speed";
-		phys = <&usb2phy_otg>;
-		phy-names = "usb2-phy";
+		phys = <&usb2phy_otg>, <&combphy PHY_TYPE_USB3>;
+		phy-names = "usb2-phy", "usb3-phy";
 		phy_type = "utmi_wide";
 		snps,dis_enblslpm_quirk;
 		snps,dis_rxdet_inp3_quirk;
@@ -359,7 +358,10 @@
 	non-removable;
 	no-sd;
 	no-sdio;
-	max-frequency = <52000000>;
+	max-frequency = <200000000>;
+	mmc-hs400-1_8v;
+	mmc-hs400-enhanced-strobe;
+	fixed-emmc-driver-type = <4>;
 	status = "okay";
 };
 
@@ -434,13 +436,17 @@
 /* AIC8800D80 SDIO WiFi (mmc2); this is not the SD card slot. */
 &sdio0 {
 	bus-width = <4>;
+	cap-sd-highspeed;
 	cap-sdio-irq;
+	disable-wp;
+	keep-power-in-suspend;
 	mmc-pwrseq = <&wifi_pwrseq>;
 	non-removable;
 	no-mmc;
 	no-sd;
-	/* Start at the legacy SDIO rate while validating command integrity. */
-	max-frequency = <25000000>;
+	sd-uhs-sdr104;
+	supports-sdio;
+	max-frequency = <150000000>;
 	post-power-on-delay-ms = <50>;
 	status = "okay";
 };
