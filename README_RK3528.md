@@ -39,6 +39,10 @@ AIC8800D80 蓝牙支持。
 SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 MiB 备份时启动链
 会停在 MaskROM。镜像生成的 `image-spl-spl.cfg` 现在会同时写入两份。
 
+系统默认使用 **zram 作为 swap**：板级 `zram-swap.service` 在启动时把约 25% RAM
+配置为 lz4 压缩的 zram swap，镜像同时禁用 eMMC swapfile 单元。这样内存压力下
+的换页不会写回 eMMC，避免 swap 成为额外磨损来源。
+
 ---
 
 ## 当前状态

@@ -1,0 +1,4 @@
+# RK3528-Motherboard: use compressed RAM swap instead of an eMMC swapfile.
+enable zram-swap.service
+disable haos-swapfile.service
+disable mnt-data-swapfile.swap

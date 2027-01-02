@@ -1,0 +1,14 @@
+[Unit]
+Description=HAOS ZRAM swap
+DefaultDependencies=no
+Before=swap.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/haos-zram -t swap -s 0
+ExecStart=/usr/sbin/swapon -p 100 /dev/zram0
+RemainAfterExit=true
+StandardOutput=null
+
+[Install]
+WantedBy=swap.target
