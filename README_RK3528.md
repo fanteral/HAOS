@@ -86,6 +86,9 @@ SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 
 - **eMMC HS400 尝试失败**：200MHz HS400 enhanced strobe 在实机上出现
   `invalid driver type, default to driver type B` 和 ext4 写入错误，已回退到安全的
   52MHz high-speed；在找到与该 TWSC eMMC 匹配的调谐/参数前不要再启用；
+- **eMMC HS200 待验证**：已新增 HS200（200MHz、1.8V、8-bit、自动选择 eMMC 驱动类型）
+  配置，不再强制主线不识别的 driver type 4；需用新镜像验证长时间读写稳定性。HS400
+  仍不启用，需要额外的 RK3528 专用 tap/delay 调谐；
 - 模拟 AV、前部显示、红外不在当前适配范围内。
 
 ---

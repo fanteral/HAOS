@@ -358,12 +358,16 @@
 	non-removable;
 	no-sd;
 	no-sdio;
+	cap-mmc-highspeed;
 	/*
-	 * Keep the eMMC in 52MHz high-speed mode. HS400 with enhanced strobe
-	 * and driver type 4 makes this TWSC eMMC report an invalid driver type
-	 * and corrupt writes (ext4 abort and I/O errors). See README_RK3528.md.
+	 * Use HS200 as the first validated-speed step. The vendor HS400
+	 * configuration forced fixed-emmc-driver-type = <4>, but mainline
+	 * SDHCI has no host mapping for that eMMC driver strength and the
+	 * previous HS400 test corrupted writes. RK3528 HS400 also needs
+	 * board-specific tap/delay tuning. See README_RK3528.md.
 	 */
-	max-frequency = <52000000>;
+	max-frequency = <200000000>;
+	mmc-hs200-1_8v;
 	status = "okay";
 };
 
