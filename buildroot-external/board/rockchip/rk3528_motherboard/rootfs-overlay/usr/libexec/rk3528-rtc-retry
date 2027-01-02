@@ -23,6 +23,7 @@ rtc_client() {
         case "$node" in
             */i2c@ffa58000)
                 name=$(basename "$adapter")
+                name=${name#i2c-}
                 if [ -e "/sys/bus/i2c/devices/$name-0051" ]; then
                     client="$name-0051"
                 fi

@@ -9,8 +9,8 @@
 本仓库补充了板级设备树、U-Boot proper、A/B 与 RAUC 启动链、eMMC 首刷工具和
 AIC8800D80 蓝牙支持。
 
-> 当前 **19.0 已在实机启动**：eMMC、Ethernet、HDMI 输出和 Home Assistant 前端可用。
-> Wi-Fi、蓝牙、音频、USB、LED 和部分性能配置仍在验收中，不要把它当作完整适配的稳定版。
+> 当前 **19.0 已在实机启动**：eMMC 固定 52MHz 后读写正常，Ethernet、蓝牙和
+> Home Assistant 前端可用。RTC 仍不可用；Wi-Fi 连接、HDMI 音频和 USB3 外设仍需验收。
 
 ---
 
@@ -65,21 +65,26 @@ SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 
   Supervisor 启动保护；Supervisor 在蓝牙不可用时仍会继续启动；
 - 已添加带厂商保留区保护、前置备份和回读校验的 eMMC 首刷脚本；
 - GitHub Actions 工作流 YAML 通过解析检查。
-- 2027-01-02 实机测试通过：RK3528 温度传感器可读（约 36.7°C）并生成热区；
-  AIC8800 Wi-Fi 以 SDIO SDR104、约 148.5MHz 工作，驱动和固件加载后生成 `wlan0`。
+- 2027-01-02 实机测试通过：温度约 39.4°C，热区和 CPU cooling device 正常；
+  AIC8800 Wi-Fi 以 SDIO SDR104、约 148.5MHz 工作并生成 `wlan0`；蓝牙 `hci0`
+  上电并发现附近设备；USB2 主机正常枚举 Zigbee 适配器；红色电源灯点亮。
+- 同轮测试中，eMMC 固定为 52MHz/实际 49.5MHz、8-bit high-speed，overlay 和 data
+  均正常读写，数据分区写入测试通过且启动期间没有 ext4/I/O 错误。
 
 ### 尚未完成
 
-- **蓝牙实机验收**：软件链路已实现，但 `btattach`/HCI 初始化仍需实机确认；
-- **Wi-Fi 连接质量**：AIC8800 SDIO 驱动、固件和 `wlan0` 已验证；连接、吞吐和重连仍需实机确认；
-- **HDMI 音频、USB 主机、LED**仍需实机验证；
+- **蓝牙配对/音频**：HCI 初始化、上电和设备发现已验证；配对、音频和重连仍需实机确认；
+- **Wi-Fi 连接质量**：AIC8800 SDIO 驱动、固件和 `wlan0` 已验证，当前 `wlan0` 未配置连接；
+  关联、吞吐和重连仍需实机确认；
+- **HDMI 音频**当前没有接显示器，USB3 外设和 PWM6 主电源灯仍待验证；
 - **USB 3.0 速率**：DTS 已接入 USB2 OTG PHY 与 Naneng combo PHY 的 USB3 通道，
-  仍需要用 USB3 外设确认 5000M 枚举；
+  xHCI SuperSpeed root hub 已以 5000M 出现，仍需要用 USB3 外设确认实际枚举；
 - **eMMC HS400 尝试失败**：200MHz HS400 enhanced strobe 在实机上出现
   `invalid driver type, default to driver type B` 和 ext4 写入错误，已回退到安全的
   52MHz high-speed；在找到与该 TWSC eMMC 匹配的调谐/参数前不要再启用；
-- **RTC**：HYM8563 节点已加入，但首次探测出现 `-110` 超时；已添加启动后的有限重试服务，
-  等待下一版镜像实机验证；
+- **RTC 仍不可用**：HYM8563 首次探测和启动后手动重绑都返回 `-110`；临时 I2C 探针对
+  `0x50`、`0x51`、`0x68` 的 quick write 全部超时，说明问题不只是启动时序。已修复重试服务的
+  客户端名解析，但需要先确认芯片、供电和上拉是否存在，再决定是否保留 RTC 支持；
 - 模拟 AV、前部显示、红外不在当前适配范围内。
 
 ---
@@ -95,7 +100,8 @@ SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 
 | Wi-Fi | AIC8800D80，SDIO；使能/复位 GPIO1_A7，150MHz |
 | 蓝牙 | UART2（`ttyS2`），reset GPIO1_C2，RTS GPIO1_B2，H4 1500000，硬件流控 |
 | 显示/音频 | HDMI 输出与 HDMI 音频；模拟 AV 暂未启用 |
-| 指示灯 | 红色电源灯 GPIO4_B3，默认点亮 |
+| 指示灯 | 红色电源灯 GPIO4_B3，默认点亮；PWM6 主电源灯待验证 |
+| RTC | HYM8563，I2C1 `0x51`，GPIO4_B2 中断；当前 I2C 超时，不可用 |
 | 内核 | 上游 Linux 6.18.70 + RK3528 补丁 0001–0009 |
 | U-Boot | 第一级：厂商 loader；第二级：官方 U-Boot 2026.04 |
 | 启动/更新 | A/B 槽、RAUC、bootstate 分区（p6） |
@@ -442,14 +448,16 @@ ls /sys/class/bluetooth /sys/class/rfkill
 
 ## 已知缺口
 
-1. **完整硬件验收尚未完成**：启动、Ethernet、HDMI 和 HA 前端已验证，温度传感器和
-   Wi-Fi 基础链路也已通过实机检查；蓝牙、音频、USB 外设、LED 和 Wi-Fi 连接质量仍需确认。
-2. **蓝牙代码未在硬件上验证**：包括 `rfkill` 时序、`btattach` 和 HCI 固件加载。
+1. **完整硬件验收尚未完成**：启动、Ethernet、HDMI、HA 前端、温度传感器、Wi-Fi 基础链路、
+   蓝牙 HCI/发现、USB2 主机和红灯已验证；Wi-Fi 连接、HDMI 音频、USB3 外设、PWM6 主灯和
+   RTC 仍需确认。
+2. **蓝牙配对/音频未验证**：`rfkill` 时序、`btattach`、HCI 固件加载、上电和设备发现已通过；
+   配对、音频和控制仍需实机测试。
 3. **AIC8800 Wi-Fi MAC 仍使用 R69MAX 命名空间**：
    `aic8800-r69-load` 以 `r69max-wifi-v1:<eMMC CID>` 生成稳定 MAC。功能上可用，
    但命名仍来自参考板；如果已有机型刷过此固件，重新命名会改变 MAC，需要另行评估。
-4. **USB3.0 速度未验收**：DTS 使用 USB2 OTG PHY 与 Naneng combo PHY 的 USB3 通道，
-   且不再限制为 high-speed；需要 USB3 外设确认实际枚举速率。
+4. **USB3.0 外设未验收**：DTS 使用 USB2 OTG PHY 与 Naneng combo PHY 的 USB3 通道，
+   且不再限制为 high-speed；xHCI SuperSpeed root hub 已报告 5000M，但尚未接入 USB3 外设。
 5. **eMMC HS400 已实测失败**：200MHz HS400 enhanced strobe 会导致该 TWSC eMMC 报告
    invalid driver type 并出现 ext4/I/O 写入错误；当前固定为 52MHz high-speed。
 6. **Host SSH**：使用官方 Dropbear（端口 22222），没有密码登录；需通过 `CONFIG` U 盘导入
@@ -457,8 +465,12 @@ ls /sys/class/bluetooth /sys/class/rfkill
 7. **旧 R69MAX 目标已移除**：R69MAX 板级目标、旧构建脚本和其专用显示包已从仓库删除，
    Actions 只构建 `rk3528-motherboard`。本板 Wi-Fi 仍依赖 `aic8800-r69` 驱动包，因此该
    包名中的 `r69` 保留。
-8. **RTC 尚未验收**：HYM8563 首次探测 `-110`，当前通过
-   `rk3528-rtc-retry.service` 在启动后重试绑定，结果待验证；不保证硬件或时序问题已解决。
+8. **RTC 当前不可用**：HYM8563 首次探测 `-110`，启动约 111 秒后手动重绑仍为 `-110`；
+   临时 I2C 探针对 `0x50`、`0x51`、`0x68` 的 quick write 也全部超时。I2C1 时钟、IRQ、
+   引脚复用和 `venc` 电源域均已确认存在，因此更像是总线电平、上拉、供电或芯片缺失。
+   当前镜像的 `rk3528-rtc-retry.service` 曾把客户端名误拼成 `i2c-0-0051` 而没有实际重试，
+   代码已修正为 `0-0051`；但手动重试也失败，修复脚本不会让 RTC 立即恢复。下一步应先做
+   一次彻底断电重启并确认硬件，若仍失败则标记为不支持并移除 RTC 节点和服务。
 
 ---
 
