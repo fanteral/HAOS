@@ -9,9 +9,9 @@
 本仓库补充了板级设备树、U-Boot proper、A/B 与 RAUC 启动链、eMMC 首刷工具和
 AIC8800D80 蓝牙支持。
 
-> 当前 **19.0 已在实机启动**：eMMC 固定 52MHz 后读写正常，Ethernet、蓝牙和
-> Home Assistant 前端可用。本板没有可用 RTC，相关支持已移除；Wi-Fi 连接、HDMI 音频和
-> USB3 外设仍需验收。
+> 当前 **19.0 已在实机启动**：eMMC 已启用 HS200（200MHz 上限）并读写正常，
+> A/B 两槽均已安装该正式镜像。Ethernet、蓝牙和 Home Assistant 前端可用。本板没有
+> 可用 RTC，相关支持已移除；Wi-Fi 连接、HDMI 音频和 USB3 外设仍需验收。
 
 ---
 
@@ -69,8 +69,13 @@ SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 
 - 2027-01-02 实机测试通过：温度约 39.4°C，热区和 CPU cooling device 正常；
   AIC8800 Wi-Fi 以 SDIO SDR104、约 148.5MHz 工作并生成 `wlan0`；蓝牙 `hci0`
   上电并发现附近设备；USB2 主机正常枚举 Zigbee 适配器；红色电源灯点亮。
-- 同轮测试中，eMMC 固定为 52MHz/实际 49.5MHz、8-bit high-speed，overlay 和 data
-  均正常读写，数据分区写入测试通过且启动期间没有 ext4/I/O 错误。
+- 2027-01-02 正式镜像验证：eMMC 以 HS200 运行（上限 200MHz/实际 198MHz、8-bit、
+  1.8V、driver type B）；直接 I/O 写约 107–123MiB/s、读约 137–155MiB/s，256MiB
+  清缓存回读 SHA-256 一致，启动和压力测试期间没有 MMC/ext4 错误。A/B 两槽均安装
+  同一正式镜像并分别启动通过；离线 e2fsck 对 overlay/data 两个分区完整检查，均为
+  rc=0，无需修复。
+- 整盘 IMG 同时写入 A/B 两槽，首次启动以 A 为主、B 为可启动 fallback；RAUC 仍
+  一次只更新非活动槽。
 - 已确认本板没有可用 RTC：主板实拍没有纽扣电池座，I2C1 访问全部超时且系统中没有
   `/dev/rtc0`。已移除 HYM8563 节点、I2C1 启用和 RTC 重试服务，避免保留无效的设备树
   节点和启动服务。
@@ -83,12 +88,9 @@ SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 
 - **HDMI 音频**当前没有接显示器，USB3 外设和 PWM6 主电源灯仍待验证；
 - **USB 3.0 速率**：DTS 已接入 USB2 OTG PHY 与 Naneng combo PHY 的 USB3 通道，
   xHCI SuperSpeed root hub 已以 5000M 出现，仍需要用 USB3 外设确认实际枚举；
-- **eMMC HS400 尝试失败**：200MHz HS400 enhanced strobe 在实机上出现
-  `invalid driver type, default to driver type B` 和 ext4 写入错误，已回退到安全的
-  52MHz high-speed；在找到与该 TWSC eMMC 匹配的调谐/参数前不要再启用；
-- **eMMC HS200 待验证**：已新增 HS200（200MHz、1.8V、8-bit、自动选择 eMMC 驱动类型）
-  配置，不再强制主线不识别的 driver type 4；需用新镜像验证长时间读写稳定性。HS400
-  仍不启用，需要额外的 RK3528 专用 tap/delay 调谐；
+- **eMMC HS400 不启用**：此前测试出现过 `invalid driver type, default to driver type B`
+  和 ext4 写入错误，已回退；当前主线驱动缺少 RK3528 专用的 HS400 tap/delay 调谐。
+  当前使用已验证的 HS200（200MHz、1.8V、8-bit、driver type B）；
 - 模拟 AV、前部显示、红外不在当前适配范围内。
 
 ---
@@ -466,8 +468,9 @@ ls /sys/class/bluetooth /sys/class/rfkill
    但命名仍来自参考板；如果已有机型刷过此固件，重新命名会改变 MAC，需要另行评估。
 4. **USB3.0 外设未验收**：DTS 使用 USB2 OTG PHY 与 Naneng combo PHY 的 USB3 通道，
    且不再限制为 high-speed；xHCI SuperSpeed root hub 已报告 5000M，但尚未接入 USB3 外设。
-5. **eMMC HS400 已实测失败**：200MHz HS400 enhanced strobe 会导致该 TWSC eMMC 报告
-   invalid driver type 并出现 ext4/I/O 写入错误；当前固定为 52MHz high-speed。
+5. **eMMC HS400 不启用**：200MHz HS400 enhanced strobe 会导致该 TWSC eMMC 报告
+   invalid driver type 并出现 ext4/I/O 写入错误；当前主线驱动也缺少 RK3528 专用调谐。
+   当前使用已验证的 HS200（200MHz 上限、1.8V、8-bit、driver type B）。
 6. **Host SSH**：使用官方 Dropbear（端口 22222），没有密码登录；需通过 `CONFIG` U 盘导入
    `authorized_keys` 后才启动。未启用默认 root 密码。
 7. **旧 R69MAX 目标已移除**：R69MAX 板级目标、旧构建脚本和其专用显示包已从仓库删除，
