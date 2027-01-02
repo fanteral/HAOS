@@ -65,16 +65,22 @@ SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 
   Supervisor 启动保护；Supervisor 在蓝牙不可用时仍会继续启动；
 - 已添加带厂商保留区保护、前置备份和回读校验的 eMMC 首刷脚本；
 - GitHub Actions 工作流 YAML 通过解析检查。
+- 2027-01-02 实机测试通过：RK3528 温度传感器可读（约 36.7°C）并生成热区；
+  AIC8800 Wi-Fi 以 SDIO SDR104、约 148.5MHz 工作，驱动和固件加载后生成 `wlan0`。
 
 ### 尚未完成
 
 - **蓝牙实机验收**：软件链路已实现，但 `btattach`/HCI 初始化仍需实机确认；
-- **Wi-Fi 实机验收**：AIC8800 SDIO 驱动、固件加载、连接、吞吐和重连仍需实机确认；
-- **HDMI 音频、USB 主机、LED、温度传感器**仍需实机验证；
-- **USB 3.0 速率**：DTS 沿用 R69MAX 的 USB3 控制器 + USB2 PHY/`high-speed` 路径，
-  需要实测；
-- **eMMC HS400**：当前按安全设置 52MHz 运行，未启用厂商 HS400；
-- 模拟 AV、前部显示、红外、RTC 等尚未实现。
+- **Wi-Fi 连接质量**：AIC8800 SDIO 驱动、固件和 `wlan0` 已验证；连接、吞吐和重连仍需实机确认；
+- **HDMI 音频、USB 主机、LED**仍需实机验证；
+- **USB 3.0 速率**：DTS 已接入 USB2 OTG PHY 与 Naneng combo PHY 的 USB3 通道，
+  仍需要用 USB3 外设确认 5000M 枚举；
+- **eMMC HS400 尝试失败**：200MHz HS400 enhanced strobe 在实机上出现
+  `invalid driver type, default to driver type B` 和 ext4 写入错误，已回退到安全的
+  52MHz high-speed；在找到与该 TWSC eMMC 匹配的调谐/参数前不要再启用；
+- **RTC**：HYM8563 节点已加入，但首次探测出现 `-110` 超时；已添加启动后的有限重试服务，
+  等待下一版镜像实机验证；
+- 模拟 AV、前部显示、红外不在当前适配范围内。
 
 ---
 
@@ -90,7 +96,7 @@ SPL 会从固定偏移回退到第二份；厂商镜像两份都写，缺少 10 
 | 蓝牙 | UART2（`ttyS2`），reset GPIO1_C2，RTS GPIO1_B2，H4 1500000，硬件流控 |
 | 显示/音频 | HDMI 输出与 HDMI 音频；模拟 AV 暂未启用 |
 | 指示灯 | 红色电源灯 GPIO4_B3，默认点亮 |
-| 内核 | 上游 Linux 6.18.70 + RK3528 补丁 0001–0006 |
+| 内核 | 上游 Linux 6.18.70 + RK3528 补丁 0001–0009 |
 | U-Boot | 第一级：厂商 loader；第二级：官方 U-Boot 2026.04 |
 | 启动/更新 | A/B 槽、RAUC、bootstate 分区（p6） |
 | HAOS | 19.0，Supervisor machine `qemuarm-64`，aarch64 |
@@ -436,19 +442,23 @@ ls /sys/class/bluetooth /sys/class/rfkill
 
 ## 已知缺口
 
-1. **完整硬件验收尚未完成**：启动、Ethernet、HDMI 和 HA 前端已验证；
-   Wi-Fi、蓝牙、音频、USB、LED 等仍需实机确认。
+1. **完整硬件验收尚未完成**：启动、Ethernet、HDMI 和 HA 前端已验证，温度传感器和
+   Wi-Fi 基础链路也已通过实机检查；蓝牙、音频、USB 外设、LED 和 Wi-Fi 连接质量仍需确认。
 2. **蓝牙代码未在硬件上验证**：包括 `rfkill` 时序、`btattach` 和 HCI 固件加载。
 3. **AIC8800 Wi-Fi MAC 仍使用 R69MAX 命名空间**：
    `aic8800-r69-load` 以 `r69max-wifi-v1:<eMMC CID>` 生成稳定 MAC。功能上可用，
    但命名仍来自参考板；如果已有机型刷过此固件，重新命名会改变 MAC，需要另行评估。
-4. **USB3.0 速度未验收**：R69MAX 的 DTS 使用 USB2 PHY，`maximum-speed = "high-speed"`。
-5. **eMMC HS400 未启用**：当前 52MHz；后续可按厂商结果启用并做稳定性测试。
+4. **USB3.0 速度未验收**：DTS 使用 USB2 OTG PHY 与 Naneng combo PHY 的 USB3 通道，
+   且不再限制为 high-speed；需要 USB3 外设确认实际枚举速率。
+5. **eMMC HS400 已实测失败**：200MHz HS400 enhanced strobe 会导致该 TWSC eMMC 报告
+   invalid driver type 并出现 ext4/I/O 写入错误；当前固定为 52MHz high-speed。
 6. **Host SSH**：使用官方 Dropbear（端口 22222），没有密码登录；需通过 `CONFIG` U 盘导入
    `authorized_keys` 后才启动。未启用默认 root 密码。
 7. **旧 R69MAX 目标已移除**：R69MAX 板级目标、旧构建脚本和其专用显示包已从仓库删除，
    Actions 只构建 `rk3528-motherboard`。本板 Wi-Fi 仍依赖 `aic8800-r69` 驱动包，因此该
    包名中的 `r69` 保留。
+8. **RTC 尚未验收**：HYM8563 首次探测 `-110`，当前通过
+   `rk3528-rtc-retry.service` 在启动后重试绑定，结果待验证；不保证硬件或时序问题已解决。
 
 ---
 

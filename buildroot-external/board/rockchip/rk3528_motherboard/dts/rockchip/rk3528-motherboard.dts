@@ -358,10 +358,12 @@
 	non-removable;
 	no-sd;
 	no-sdio;
-	max-frequency = <200000000>;
-	mmc-hs400-1_8v;
-	mmc-hs400-enhanced-strobe;
-	fixed-emmc-driver-type = <4>;
+	/*
+	 * Keep the eMMC in 52MHz high-speed mode. HS400 with enhanced strobe
+	 * and driver type 4 makes this TWSC eMMC report an invalid driver type
+	 * and corrupt writes (ext4 abort and I/O errors). See README_RK3528.md.
+	 */
+	max-frequency = <52000000>;
 	status = "okay";
 };
 
